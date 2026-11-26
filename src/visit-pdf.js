@@ -67,6 +67,11 @@ export async function visitPdf(visit, photos = [], loadPhoto = pdfPhoto, progres
     if(photo.legenda)detail('Legenda', photo.legenda);
     await new Promise(resolve => setTimeout(resolve, 0));
   }
+  if (visit.assinatura_cliente) {
+    ensure(40);
+    font(true);pdf.text('Assinatura do cliente', left, y);
+    pdf.addImage(visit.assinatura_cliente, 'PNG', left, y + 4, 75, 30);
+  }
   const pages = pdf.getNumberOfPages();
   for(let p = 1; p <= pages; p++) {pdf.setPage(p);font(false, 8);pdf.text(`Página ${p} de ${pages}`, left + width, 289, {align: 'right'});}
   return pdf;

@@ -1,4 +1,5 @@
 import {allRows} from './f8-utils.js';
+import {bindSignaturePad} from './signature-pad.js';
 import {bindDraft} from './drafts.js';
 import {checklistEditor} from './checklists.js';
 import {applyVisitDashboardFilter} from './visit-dashboard.js';
@@ -105,6 +106,9 @@ export async function visitForm({db, el, id, back, category='arklok'}) {
   const types = Object.fromEntries(['Corretiva','Preventiva','Instalação','Inspeção','Orçamento','Retorno','Emergência'].map(x => [x,x]));
   if (v.tipo) types[v.tipo] = v.tipo;
   const allStatuses = {...statuses}; if (v.status) allStatuses[v.status] ||= v.status;
+  const canSign = ['arklok','mega-midia'].includes(category);
+  let signature = v.assinatura_cliente ?? null;
+  let signatureChanged = false;
   el.innerHTML = `<div class="welcome"><h1>${id ? `Editar visita #${v.numero}` : 'Nova visita técnica'}</h1><button type="button" class="ghost" id="backVisits">Voltar</button></div><p role="status" id="saveMessage"></p><form id="visit" class="form">
     <label>Número do Chamado<input name="numero_chamado" type="text" value="${esc(v.numero_chamado || '')}"></label>
     <label>Cliente<select name="cliente_id" required><option value="">Selecione</option>${clients.map(c => `<option value="${c.id}" ${c.id === v.cliente_id ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')}</select></label>
@@ -120,12 +124,27 @@ export async function visitForm({db, el, id, back, category='arklok'}) {
       <label>Categoria das novas fotos<select id="newCategory">${options(categories,'antes')}</select></label>
       <div class="actions"><label class="cameraBtn">📷 Tirar foto<input id="camera" type="file" accept="image/*" capture="environment"></label><label class="cameraBtn">Adicionar da galeria<input id="gallery" type="file" accept="image/*" multiple></label></div>
       <div id="newPhotos" class="photoGrid"></div>
-    </section><button class="wide" id="saveVisit">${id ? 'Salvar alterações' : 'Salvar visita'}</button></form>`;
+    </section>
+    ${canSign ? `<section class="wide photoBox visitSignature" aria-labelledby="visitSignatureTitle">
+      <h2 id="visitSignatureTitle">Assinatura do cliente</h2>
+      <p class="muted">Assine com o dedo na tela ou use o mouse.</p>
+      <div class="signatureSurface">
+        <canvas width="600" height="240" aria-label="Área para desenhar a assinatura"></canvas>
+        <img alt="Assinatura salva" hidden>
+      </div>
+      <button type="button" class="ghost">Limpar assinatura</button>
+    </section>` : ''}
+    <button class="wide" id="saveVisit">${id ? 'Salvar alterações' : 'Salvar visita'}</button></form>`;
   const form = el.querySelector('#visit'), message = el.querySelector('#saveMessage');
   const checklist=checklistEditor(form,v.checklist||[]);const draft=bindDraft(form,'visita:'+(category==='arklok'?'':category+':')+(id||'nova'),{collect:()=>Object.fromEntries([...form.elements].filter(e=>e.name&&e.type!=='file').map(e=>[e.name,e.type==='checkbox'?e.checked:e.value])),apply:values=>{for(const e of form.elements){if(e.name in values&&e.type!=='file'){if(e.type==='checkbox')e.checked=values[e.name];else e.value=values[e.name];}}checklist.refresh();}});
   const pending = [];
   dispose = () => pending.forEach(item => URL.revokeObjectURL(item.url));
   form.oninput = () => {dirty = true;}; form.onchange = () => {dirty = true;};
+  if (canSign) bindSignaturePad(form.querySelector('.visitSignature'), signature, value => {
+    signature = value;
+    signatureChanged = true;
+    dirty = true;
+  }, () => !busy);
   el.querySelector('#backVisits').onclick = back;
   async function renderPhotos() {
     const target = el.querySelector('#existingPhotos');
@@ -173,6 +192,7 @@ export async function visitForm({db, el, id, back, category='arklok'}) {
   form.onsubmit = async event => {
     event.preventDefault(); if (busy) return;if(!checklist.validate()){message.textContent='Conclua os itens do checklist ou marque Não se aplica antes de concluir a visita.';return;}
     const payload = {...visitPayload(new FormData(form)),ficha_categoria:category};
+    if (signatureChanged) payload.assinatura_cliente = signature;
     // A prior location remains stored unless the visit moves to another client.
     if (visit && payload.cliente_id !== visit.cliente_id) payload.local_id = null;
     setBusy(true); message.textContent = 'Salvando visita…';

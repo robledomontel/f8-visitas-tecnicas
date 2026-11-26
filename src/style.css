@@ -229,3 +229,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px soli
  body{background:#fff!important}
  header,.animatedNav,.hubMenu,.moreMenu,.cards article,.cards .visitIndicator,.form,.inline,.row,.quoteItems,.quoteClientPicker,.financeChart,.dueCards button,.integrationPanel,.checklistBox,#snapshots,.agendaPush,.confirmDialog{box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 }
+
+.visitSignature .signatureSurface{position:relative;width:100%;max-width:600px;border:1px solid #a5afbd;border-radius:8px;background:#fff;margin-bottom:10px}
+.visitSignature canvas,.visitSignature img{display:block;width:100%;height:auto}
+.visitSignature canvas{touch-action:none;cursor:crosshair}
+.visitSignature img{position:absolute;inset:0;pointer-events:none}
+.visitSignature [hidden]{display:none}
+.visitReport .reportSignature{break-inside:avoid}
+.visitReport .reportSignature img{display:block;width:280px;height:auto}
