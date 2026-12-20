@@ -83,3 +83,10 @@ async function page(name,profile,filter=null,category='arklok'){if(!leaveVisit()
 connectivity();
 boot();
 
+if (import.meta.env?.PROD && 'serviceWorker' in navigator) {
+  const registerWorker = () => {
+    navigator.serviceWorker.register('/agenda-sw.js', {scope:'/', updateViaCache:'none'}).catch(() => {});
+  };
+  if (document.readyState === 'complete') registerWorker();
+  else window.addEventListener('load', registerWorker, {once:true});
+}

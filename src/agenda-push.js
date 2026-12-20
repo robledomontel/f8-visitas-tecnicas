@@ -34,7 +34,7 @@ export async function bindAgendaPush({db, el, profile}) {
       // Must be requested synchronously from the user's tap (especially on iOS).
       const permission=await window.Notification.requestPermission();
       if(permission!=='granted')throw Error('Permita as notificações para receber os compromissos neste celular.');
-      registration=await window.navigator.serviceWorker.register('/agenda-sw.js',{scope:'/'});
+      registration=await window.navigator.serviceWorker.register('/agenda-sw.js',{scope:'/',updateViaCache:'none'});
       await window.navigator.serviceWorker.ready;
       const {publicKey}=await invoke('config');
       subscription=await registration.pushManager.getSubscription() || await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:applicationKey(publicKey)});
