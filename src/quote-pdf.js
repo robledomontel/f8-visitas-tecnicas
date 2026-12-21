@@ -81,10 +81,13 @@ export function quotePdf(quote) {
     if(number(quote.acrescimo))detail('Acréscimo',currency(quote.acrescimo));
   }
   ensure(11);box(left,y,width,10);text(`Total: ${currency(Math.max(0,subtotal-number(quote.desconto)+number(quote.acrescimo)))}`,194,y+7,true,'right',12);y+=15;
-  if(quote.pagamento||quote.validade||quote.observacoes){
-    section('Condições do orçamento');detail('Pagamento',quote.pagamento);
-    detail('Validade',quote.validade?date(quote.validade):'');detail('Observações',quote.observacoes);y+=7;
-  }
+  // Payment key is printed on export only, including quotes without payment terms.
+  ensure(18);
+  section('Condições do orçamento');
+  detail('Chave Pix','CNPJ: 43.377.342/0001-38');
+  detail('Pagamento',quote.pagamento);
+  detail('Validade',quote.validade?date(quote.validade):'');
+  detail('Observações',quote.observacoes);y+=7;
   ensure(37);y+=25;
   pdf.addImage(quoteSignature,'PNG',left+12,y-24,68,68*725/2168);
   pdf.setDrawColor(170,177,184);pdf.line(left+1,y,left+91,y);pdf.line(left+95,y,left+185,y);
