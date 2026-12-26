@@ -1,7 +1,5 @@
 import {allRows,versioned,archive,today,result,showError} from './f8-utils.js';
 import {bindDraft} from './drafts.js';
-import { quotePdf } from './quote-pdf.js';
-import { quoteSignature } from './quote-signature.js';
 
 const ROBLEDO_ID='922c325a-19c7-45fc-958a-8c7e561a9a73';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -48,9 +46,27 @@ function quoteDashboard(rows,selectedStatus="Todos",period="all",year="",month="
 
 export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
   if(profile.id!==ROBLEDO_ID){el.innerHTML='<p class="notice">Acesso não autorizado.</p>';return}
-  let data,error;try{data=await allRows(()=>db.from('orcamentos_f8').select('*').order('criado_em',{ascending:false}).order('id'));}catch(e){error=e;}
-  if(error){el.innerHTML='<p class="notice">Não foi possível carregar os orçamentos. Tente novamente.</p>';return}
-  let rows=(data||[]).filter(q=>!q.excluido_em);
+  el.dispose?.();
+  const view=el.ownerDocument.defaultView;
+  let timer=null, disposed=false;
+  const stopRefresh=()=>{
+    if(timer!==null)view.clearInterval(timer);
+    timer=null;
+  };
+  el.dispose=()=>{disposed=true;stopRefresh();};
+  const active=()=>!disposed&&el.isConnected;
+  const columns='*,clientes(excluido_em)';
+  const readQuotes=()=>allRows(()=>db.from('orcamentos_f8').select(columns)
+    .is('excluido_em',null).order('criado_em',{ascending:false}).order('id'));
+  let rows;
+  try{rows=await readQuotes();}
+  catch{
+    if(!active())return;
+    el.innerHTML='<p class="notice">Não foi possível carregar os orçamentos.</p><button id="retryQuotes">Tentar novamente</button>';
+    el.querySelector('#retryQuotes').onclick=()=>quotesPage({db,el,profile,back,onVisit,onFinance});
+    return;
+  }
+  if(!active())return;
   let refreshing=false;
   let selectedStatus="Todos";
   let searchTerm="";
@@ -59,20 +75,42 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
   const dashboardHtml=()=>quoteDashboard(rows,selectedStatus,period,year,month,start,end);
   function bindDashboard(){const panel=el.querySelector("#quoteDashboard");if(!panel)return;panel.querySelector("#refreshQuoteDashboard").onclick=refreshDashboard;panel.querySelectorAll("[data-quote-filter]").forEach(button=>button.onclick=()=>{selectedStatus=button.dataset.quoteFilter;list(searchTerm);});const change=(id,cb)=>{const input=panel.querySelector(id);if(input)input.onchange=e=>{cb(e.target.value);list(searchTerm)}};change('#quotePeriod',v=>period=v);change('#quoteYear',v=>year=v);change('#quoteMonth',v=>month=v);change('#quoteStart',v=>start=v);change('#quoteEnd',v=>end=v);}
   async function refreshDashboard(){
-    if(refreshing||!el.isConnected||!el.querySelector('#quoteDashboard'))return;
+    const panel=el.querySelector('#quoteDashboard');
+    if(refreshing||!active()||!panel)return;
     refreshing=true;
-    try{const latest=await allRows(()=>db.from('orcamentos_f8').select('*').order('criado_em',{ascending:false}).order('id'));rows=(latest||[]).filter(q=>!q.excluido_em);const panel=el.querySelector('#quoteDashboard');if(panel){panel.innerHTML=dashboardHtml();bindDashboard();renderQuoteList();}}
-    catch(e){const panel=el.querySelector('#quoteDashboard');if(panel){const notice=panel.querySelector('.quoteRefreshError')||document.createElement('p');notice.className='quoteRefreshError notice';notice.textContent='Não foi possível atualizar. Os últimos valores permanecem visíveis.';panel.append(notice);}}
-    finally{refreshing=false;}
+    try{
+      const latest=await readQuotes();
+      // A refresh started before an edit must not undo a newer save.
+      if(!active()||!panel.isConnected)return;
+      rows=latest;
+      panel.innerHTML=dashboardHtml();
+      bindDashboard();
+      renderQuoteList();
+    }catch{
+      if(!active()||!panel.isConnected)return;
+      const notice=panel.querySelector('.quoteRefreshError')||document.createElement('p');
+      notice.className='quoteRefreshError notice';
+      notice.textContent='Não foi possível atualizar. Os últimos valores permanecem visíveis.';
+      panel.append(notice);
+    }finally{refreshing=false;}
   }
-  const interval=setInterval(()=>{if(!el.isConnected){clearInterval(interval);return}if(!document.hidden)refreshDashboard()},30000);
+  function startRefresh(){
+    if(timer!==null||!active())return;
+    timer=view.setInterval(()=>{
+      if(!active())return stopRefresh();
+      if(!el.ownerDocument.hidden)return refreshDashboard();
+    },30000);
+  }
   function renderQuoteList(){
-    const filtered=filteredByPeriod().filter(q=>(selectedStatus==='Todos'||q.status===selectedStatus)&&(q.cliente+' '+q.numero+' '+q.projeto).toLowerCase().includes(searchTerm.toLowerCase()));
+    const term=searchTerm.toLowerCase().trim();
+    const filtered=filteredByPeriod().filter(q=>(selectedStatus==='Todos'||q.status===selectedStatus)
+      &&(q.cliente+' '+q.numero+' '+q.projeto+(q.clientes?.excluido_em?' cliente arquivado':'')).toLowerCase().includes(term));
     const target=el.querySelector('.quoteList');if(!target)return;
-    target.innerHTML=filtered.map(q=>`<article class="row quoteRow"><div><b>#${esc(q.numero)} · ${esc(q.cliente)}</b><span>${esc(q.projeto||'Sem título')} · ${date(q.data)} · ${esc(q.status)}</span></div><div class="actions"><strong>${money(total(q))}</strong><button data-edit="${q.id}" class="ghost">Abrir</button></div></article>`).join('')||'<p class="notice">Nenhum orçamento encontrado para o filtro selecionado.</p>';
+    target.innerHTML=filtered.map(q=>`<article class="row quoteRow"><div><b>#${esc(q.numero)} · ${esc(q.cliente)}</b><span>${esc(q.projeto||'Sem título')} · ${date(q.data)} · ${esc(q.status)}</span>${q.clientes?.excluido_em?'<span class="notice" style="display:block;width:fit-content;padding:4px 8px;margin-top:6px">Cliente arquivado</span>':''}</div><div class="actions"><strong>${money(total(q))}</strong><button data-edit="${q.id}" class="ghost">Abrir</button></div></article>`).join('')||'<p class="notice">Nenhum orçamento encontrado para o filtro selecionado.</p>';
     target.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>form(rows.find(q=>q.id===b.dataset.edit)));
   }
   function list(query=searchTerm){
+    if(!active())return;
     searchTerm=query;
     
     el.innerHTML=`<div class="welcome"><div><h1>Orçamentos</h1><p class="muted">Propostas comerciais da F8</p></div><button id="newQuote" class="primary">+ Novo orçamento</button></div>
@@ -80,24 +118,39 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
       <div class="quoteList"></div>`;
     bindDashboard();
     renderQuoteList();
+    startRefresh();
     el.querySelector('#newQuote').onclick=()=>form();
-    el.querySelector('#quoteSearch').oninput=e=>{const value=e.target.value;list(value);const input=el.querySelector('#quoteSearch');input.focus();input.setSelectionRange(value.length,value.length)};
+    el.querySelector('#quoteSearch').oninput=e=>{searchTerm=e.target.value;renderQuoteList()};
 
   }
   async function form(q){
-    const clients=[];
-    for(let start=0;;start+=500){
-      const result=await db.from('clientes').select('id,nome,documento,telefone,email,excluido_em').order('nome').order('id').range(start,start+499);
-      if(result.error){el.innerHTML='<p role="alert">Não foi possível carregar os clientes. Tente novamente.</p><button id="retryClients">Tentar novamente</button>';el.querySelector('#retryClients').onclick=()=>form(q);return}
-      clients.push(...result.data.filter(c=>!c.excluido_em));if(result.data.length<500)break;
-    }
+    stopRefresh();
+    el.innerHTML='<p role="status">Carregando orçamento…</p>';
+    const clients=[],archived=[];
+    const loadError=(msg)=>{
+      if(!active())return;
+      el.innerHTML='<p role="alert"></p><button id="retryClients">Tentar novamente</button> <button class="ghost" id="returnQuotes">Voltar</button>';
+      el.querySelector('p').textContent=msg;
+      el.querySelector('#retryClients').onclick=()=>form(q);
+      el.querySelector('#returnQuotes').onclick=()=>list();
+    };
+    try{
+      for(let start=0;;start+=500){
+        const data=result(await db.from('clientes').select('id,nome,documento,telefone,email,excluido_em')
+          .order('nome').order('id').range(start,start+499));
+        if(!active())return;
+        for(const c of data)(c.excluido_em?archived:clients).push(c);
+        if(data.length<500)break;
+      }
+    }catch{return loadError('Não foi possível carregar os clientes.');}
     const fresh=!q;
-    let next=String(Math.max(0,...rows.map(r=>Number(r.numero)||0))+1).padStart(6,'0');if(fresh&&db.rpc){try{next=result(await db.rpc('f8_proximo_orcamento'));}catch(error){el.innerHTML='<p role="alert">Não foi possível reservar o número. Reabra o formulário.</p>';return;}}
+    let next=String(Math.max(0,...rows.map(r=>Number(r.numero)||0))+1).padStart(6,'0');if(fresh&&db.rpc){try{next=result(await db.rpc('f8_proximo_orcamento'));}catch{return loadError('Não foi possível reservar o número.');}}
+    if(!active())return;
     q=q||{numero:next,cliente:'',documento:'',telefone:'',email:'',data:today(),validade:'',projeto:'',status:'Rascunho',itens:[{descricao:'',quantidade:'',valor:''}],desconto:0,acrescimo:0,pagamento:'',observacoes:''};
     const savedPay=String(q.pagamento||''),payType=/^Crédito/i.test(savedPay)?'Crédito':(/^Débito/i.test(savedPay)?'Débito':(/^Pix/i.test(savedPay)?'Pix':'')),savedInstallment=(savedPay.match(/(\d+)x/i)||[])[1]||'1';
     el.innerHTML=`<div class="welcome"><div><h1>${fresh?'Novo orçamento':'Orçamento #'+esc(q.numero)}</h1><p class="muted">F8 Soluções em Tecnologia</p></div><button class="ghost" id="backQuotes">Voltar</button></div>
       <form id="quoteForm" class="quoteForm">
-      <section class="quoteClientPicker"><label>Buscar cliente cadastrado<input id="clientSearch" type="search" autocomplete="off" placeholder="Digite o nome ou CPF/CNPJ"></label><div id="clientMatches" class="clientMatches"></div><p class="muted">Selecione um cliente para preencher os dados. Se for novo, preencha abaixo: ele será cadastrado ao salvar o orçamento.</p></section>
+      <section class="quoteClientPicker"><label>Buscar cliente cadastrado<input id="clientSearch" type="search" autocomplete="off" placeholder="Digite o nome ou CPF/CNPJ"></label><div id="clientMatches" class="clientMatches"></div><p class="muted">Selecione um cliente ou preencha os dados abaixo para criar um cadastro ao salvar.</p><p id="clientLinkNotice" role="status" class="notice" hidden></p></section>
       <div class="form"><label>Número<input name="numero" required readonly maxlength="50" value="${esc(q.numero)}"></label>
       <label>Status<select name="status">${['Rascunho','Enviado','Aprovado','Recusado'].map(s=>`<option ${q.status===s?'selected':''}>${s}</option>`).join('')}</select></label>
       <label>Cliente / Empresa<input name="cliente" required maxlength="200" autocapitalize="sentences" value="${esc(capitalizeClient(q.cliente))}"></label>
@@ -119,6 +172,21 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
     const normalize=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('pt-BR');
     const digits=v=>String(v||'').replace(/\D/g,'');
     const search=el.querySelector('#clientSearch'),matches=el.querySelector('#clientMatches');
+    const linkNotice=el.querySelector('#clientLinkNotice');
+    const originalArchived=archived.some(c=>c.id===q.cliente_id);
+    let reviewLink=false;
+    function linkStatus(){
+      linkNotice.textContent=reviewLink
+        ?'O cadastro do rascunho mudou ou não está disponível. Selecione o cliente novamente ou revise o nome e o documento.'
+        :originalArchived&&selectedClientId===q.cliente_id
+          ?'Cliente arquivado. Para trocar o vínculo, confira o CPF/CNPJ e selecione o cadastro ativo. Você também pode restaurar o cadastro no Histórico.'
+          :'';
+      linkNotice.hidden=!linkNotice.textContent;
+    }
+    function sameIdentity(name,doc){
+      return normalize(name)===normalize(f.elements.cliente.value)&&digits(doc)===digits(f.elements.documento.value);
+    }
+    linkStatus();
     function showMatches(){
       const term=normalize(search.value),doc=digits(search.value);
       if(!term){matches.replaceChildren();matches.hidden=true;return}
@@ -130,10 +198,11 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
         const client=clients.find(c=>c.id===button.dataset.client);selectedClientId=client.id;
         for(const [field,key] of [['cliente','nome'],['documento','documento'],['telefone','telefone'],['email','email']])f.elements[field].value=field==='cliente'?capitalizeClient(client[key]):client[key]||'';
         search.value=client.nome;matches.replaceChildren();matches.hidden=true;
+        reviewLink=false;linkStatus();draft.save();
       });
     }
     search.oninput=showMatches;showMatches();
-    for(const field of ['cliente','documento'])f.elements[field].addEventListener('input',()=>{selectedClientId=null});
+    for(const field of ['cliente','documento'])f.elements[field].addEventListener('input',()=>{selectedClientId=null;reviewLink=false;linkStatus();});
     f.elements.cliente.addEventListener('input',event=>{
       const input=event.target,start=input.selectionStart,end=input.selectionEnd,value=capitalizeClient(input.value);
       if(value!==input.value){input.value=value;input.setSelectionRange(start,end)}
@@ -143,20 +212,54 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
     function addItem(i={descricao:'',quantidade:'',valor:''}){
       const line=document.createElement('div');line.className='quoteItem';
       line.innerHTML=`<input class="itemDesc" aria-label="Descrição" placeholder="Descrição do serviço ou produto" required maxlength="1000" value="${esc(i.descricao)}"><input class="itemQty" aria-label="Quantidade" type="number" min="0.01" step="0.01" required value="${esc(i.quantidade)}"><input class="itemPrice" aria-label="Valor unitário" type="number" min="0" step="0.01" required value="${esc(i.valor)}"><button type="button" class="ghost" aria-label="Remover item">×</button>`;
-      line.querySelector('button').onclick=()=>{line.remove();calculate()};items.append(line);calculate();
+      line.querySelector('button').onclick=()=>{line.remove();calculate();draft.save()};items.append(line);calculate();
     }
     function getItems(){return [...items.children].map(x=>({descricao:x.querySelector('.itemDesc').value.trim(),quantidade:Number(x.querySelector('.itemQty').value),valor:Number(x.querySelector('.itemPrice').value)}))}
     function calculate(){el.querySelector('#quoteTotal').textContent=money(total({itens:getItems(),desconto:f.elements.desconto.value,acrescimo:f.elements.acrescimo.value}))}
-    q.itens.forEach(addItem);calculate();const draft=bindDraft(f,'orcamento:'+(q.id||'novo'),{collect:()=>({campos:Object.fromEntries(new FormData(f)),itens:getItems()}),apply:values=>{for(const [key,value] of Object.entries(values.campos||{})){if(f.elements[key])f.elements[key].value=value;}items.replaceChildren();(values.itens||[]).forEach(addItem);const pay=values.campos?.pagamento||'';paymentType.value=pay.startsWith('Crédito')?'Crédito':pay;installments.value=(pay.match(/(\d+)x/)||[])[1]||'1';syncPayment();selectedClientId=null;calculate();}});
+    q.itens.forEach(addItem);calculate();
+    const draft=bindDraft(f,'orcamento:'+(q.id||'novo'),{
+      collect:()=>({campos:Object.fromEntries(new FormData(f)),itens:getItems(),clienteId:selectedClientId,reviewLink}),
+      apply:values=>{
+        for(const [key,value] of Object.entries(values.campos||{})){
+          // Keep the server reservation for this form, including when reopening an old draft.
+          if(key!=='numero'&&f.elements[key])f.elements[key].value=value;
+        }
+        items.replaceChildren();(values.itens||[]).forEach(addItem);
+        const pay=values.campos?.pagamento||'';
+        paymentType.value=pay.startsWith('Crédito')?'Crédito':pay;
+        installments.value=(pay.match(/(\d+)x/)||[])[1]||'1';
+        syncPayment();
+        const previous=sameIdentity(q.cliente,q.documento)?q.cliente_id:null;
+        const id=Object.hasOwn(values,'clienteId')?values.clienteId:previous;
+        const client=clients.find(c=>c.id===id);
+        // Legacy drafts can keep an existing relationship, never infer a new one by name.
+        const valid=client&&sameIdentity(client.nome,client.documento);
+        selectedClientId=(valid||(originalArchived&&id===previous))?id:null;
+        reviewLink=Boolean(values.reviewLink||id&&!selectedClientId);
+        search.value=valid?client.nome:'';
+        matches.replaceChildren();matches.hidden=true;
+        linkStatus();calculate();
+      }
+    });
     f.oninput=calculate;el.querySelector('#addQuoteItem').onclick=()=>{addItem({descricao:'',quantidade:'',valor:''});const newLine=items.lastElementChild;for(const input of newLine.querySelectorAll('input')){input.value='';input.setAttribute('autocomplete','off');}calculate();newLine.querySelector('.itemDesc').focus();};
     el.querySelector('#backQuotes').onclick=()=>list();el.querySelector('#cancelQuote').onclick=()=>list();
     f.onsubmit=async e=>{
       e.preventDefault();if(!items.children.length){message.textContent='Adicione pelo menos um item.';return}
       const fields=Object.fromEntries(new FormData(f).entries());
+      const doc=digits(fields.documento);
+      const collision=!selectedClientId&&archived.some(c=>
+        doc&&digits(c.documento)===doc ||
+        normalize(c.nome)===normalize(fields.cliente)&&(!doc||!digits(c.documento)));
+      if(reviewLink||collision){
+        message.textContent=collision
+          ?'Há um cadastro arquivado com esses dados. Selecione um cliente ativo ou restaure o cadastro antes de salvar.'
+          :'Confirme o cliente do rascunho antes de salvar.';
+        search.focus();return;
+      }
       const payload={...fields,cliente:capitalizeClient(fields.cliente.trim()),documento:fields.documento.trim(),cliente_id:selectedClientId,itens:getItems(),desconto:numeric(fields.desconto),acrescimo:numeric(fields.acrescimo),validade:fields.validade||null};
       const button=el.querySelector('#saveQuote');button.disabled=true;message.textContent='';
       try{
-      const result=fresh?await db.from('orcamentos_f8').insert(payload).select().single():await versioned(db.from('orcamentos_f8').update(payload).eq('id',q.id),q).select().single();
+      const result=fresh?await db.from('orcamentos_f8').insert(payload).select(columns).single():await versioned(db.from('orcamentos_f8').update(payload).eq('id',q.id),q).select(columns).single();
       button.disabled=false;
       if(result.error||!result.data){message.textContent=result.error?.message||'Não foi possível salvar. Confira os dados e tente novamente.';return}
       draft.clear();rows=fresh?[result.data,...rows]:rows.map(x=>x.id===q.id?result.data:x);list();
@@ -170,7 +273,19 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
         if(error){message.textContent='Não foi possível excluir o orçamento.';return}
         rows=rows.filter(x=>x.id!==q.id);list();
       };
-      el.querySelector('#printQuote').onclick=()=>{
+      const printButton=el.querySelector('#printQuote');
+      printButton.onclick=async()=>{
+        if(printButton.disabled||document.querySelector('#reportPreview'))return;
+        printButton.disabled=true;
+        printButton.textContent='Preparando PDF…';
+        let quotePdf,quoteSignature;
+        try{
+          [{quotePdf},{quoteSignature}]=await Promise.all([import('./quote-pdf.js'),import('./quote-signature.js')]);
+        }catch{
+          message.textContent='Não foi possível carregar os recursos do PDF. Confira a conexão e tente novamente.';
+          return;
+        }finally{printButton.disabled=false;printButton.textContent='Compartilhar PDF';}
+        if(!printButton.isConnected||document.querySelector('#reportPreview'))return;
         const current={...q,...Object.fromEntries(new FormData(f).entries()),itens:getItems()};
         const preview=document.createElement('section');preview.id='reportPreview';
         preview.innerHTML=`<div class="reportActions"><button type="button" id="closeQuotePrint">Voltar</button><button type="button" id="shareQuotePdf">Compartilhar PDF</button></div><p id="quoteShareMessage" class="shareMessage" role="status"></p>
@@ -179,16 +294,16 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
         <p><b>Desconto:</b> ${money(current.desconto)} · <b>Acréscimo:</b> ${money(current.acrescimo)}</p><h2>Total: ${money(total(current))}</h2><p><b>Pagamento:</b> ${esc(current.pagamento)}</p><p><b>Observações:</b> ${esc(current.observacoes)}</p><div style="display:flex;gap:16px;margin-top:24px;break-inside:avoid"><div style="flex:1;min-width:0;text-align:center"><img src="${quoteSignature}" alt="Assinatura de Robledo Montel pela F8" style="display:block;width:68mm;max-width:100%;height:auto;margin:0 auto 2mm"><div style="border-top:1px solid #aab1b8;padding-top:6px">F8 Soluções em Tecnologia</div></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;text-align:center"><div style="border-top:1px solid #aab1b8;padding-top:6px">${esc(current.cliente||'Cliente')}</div></div></div><p>F8 Soluções em Tecnologia · WhatsApp (98) 99223-8387</p>`;
         document.body.append(preview);preview.querySelector('#closeQuotePrint').onclick=()=>preview.remove();
         const filename=`Orcamento-F8-${String(current.numero||'sem-numero').replace(/[^a-zA-Z0-9_-]/g,'-')}.pdf`;
-        const makeFile=()=>new File([quotePdf(current).output('blob')],filename,{type:'application/pdf'});
         const shareButton=preview.querySelector('#shareQuotePdf');
         shareButton.onclick=async()=>{
           const notice=preview.querySelector('#quoteShareMessage');notice.textContent='';
           try{
-            const file=makeFile();
+            const pdf=quotePdf(current);
+            const file=new File([pdf.output('blob')],filename,{type:'application/pdf'});
             if(navigator.share && navigator.canShare?.({files:[file]})){
               await navigator.share({files:[file],title:`Orçamento F8 #${current.numero}`,text:`Orçamento F8 #${current.numero} para ${current.cliente}`});
             }else{
-              quotePdf(current).save(filename);
+              pdf.save(filename);
               notice.textContent='Este navegador não oferece compartilhamento de PDF. O arquivo foi salvo para você enviar ou imprimir.';
             }
           }catch(error){if(error.name!=='AbortError')notice.textContent='Não foi possível compartilhar o PDF. Tente novamente.'}

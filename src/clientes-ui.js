@@ -1,4 +1,4 @@
-import {allRows,archive} from './f8-utils.js';
+import {allRows,archive,OWNER} from './f8-utils.js';
 import {bindDraft} from './drafts.js';
 import {clientFile} from './cliente-ficha.js';
 import localidades from './localidades.js';
@@ -66,7 +66,24 @@ export async function clientsPage({db, el,profile,onVisit,category='arklok'}) {
     const {count,error} = await db.from('visitas').select('id',{count:'exact',head:true}).eq('cliente_id',client.id);
     if (error) { message.textContent = `Não foi possível verificar as visitas do cliente: ${error.message}`; return; }
     if (count) { message.textContent = `Não é possível apagar ${client.nome}: há ${count} visita${count===1?'':'s'} vinculada${count===1?'':'s'}.`; return; }
-    if (!window.confirm(`Mover o cliente “${client.nome}” para a lixeira? Será possível restaurá-lo depois.`)) return;
+    let detail='';
+    if(profile?.id===OWNER){
+      // Keep the existing archive flow, but make the impact on active records visible.
+      const countLinked=async table=>{
+        const result=await db.from(table).select('id',{count:'exact',head:true})
+          .eq('cliente_id',client.id).is('excluido_em',null);
+        if(result.error||result.count==null)throw new Error();
+        return result.count;
+      };
+      try{
+        const [quotes,entries]=await Promise.all([countLinked('orcamentos_f8'),countLinked('financeiro_f8')]);
+        if(quotes||entries)detail=`\n\nOrçamentos vinculados: ${quotes}. Lançamentos vinculados: ${entries}. Esses registros continuarão associados ao cadastro arquivado.`;
+      }catch{
+        detail='\n\nNão foi possível conferir os vínculos com orçamentos e lançamentos. Eles serão mantidos se você continuar.';
+      }
+      if(!el.isConnected)return;
+    }
+    if (!window.confirm(`Mover o cliente “${client.nome}” para a lixeira? Será possível restaurá-lo depois.${detail}`)) return;
     let result;try{await archive(db,'clientes',client);result={data:[{id:client.id}]};}catch(error){result={error};}
     if (result.error) { message.textContent = `Não foi possível apagar o cliente: ${result.error.message}`; return; }
     if (!result.data?.length) { message.textContent = 'O cliente não foi apagado. Atualize a página e tente novamente.'; return; }

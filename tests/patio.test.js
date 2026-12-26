@@ -22,6 +22,11 @@ for(const [category,config] of Object.entries(shoppingConfigs)){
   el.querySelector('#newPatio').click();
   await new Promise(resolve=>setTimeout(resolve,0));
   const form=el.querySelector('form');
+  await import('../src/quote-signature.js');
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const signature=form.querySelector('[data-signature]');
+  assert.equal(signature.hidden,false);
+  assert.ok(signature.src.startsWith('data:image/png;base64,'));
   const expected=config.systems||['CFTV','Pânico'];
   assert.deepEqual([...form.elements.sistema.options].map(o=>o.value),['',...expected]);
   form.elements.tipo.value='Preventiva';

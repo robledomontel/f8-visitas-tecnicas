@@ -16,9 +16,12 @@ function database(today) {
     pendencias:[{id:'p1',status:'aberta',descricao:'Pendência aberta',visitas:{numero:3}},{id:'p2',status:'resolvida',descricao:'Pendência resolvida',visitas:{numero:2}}],
     arquivos_limpeza:[],
   };
+  for(const row of rows.visitas)row.ficha_categoria='arklok';
+  rows.visitas.push({...rows.visitas[0],id:'other-category',ficha_categoria:'outra'});
+  for(const row of rows.pendencias)row.visitas.ficha_categoria='arklok';
   return {from(table){
     const filters=[];let range=null;
-    return {select(){return this},eq(column,value){filters.push(row=>row[column]===value);return this},order(){return this},limit(){return this},range(a,b){range=[a,b];return this},then(resolve,reject){
+    return {select(){return this},eq(column,value){filters.push(row=>column.split('.').reduce((v,key)=>v?.[key],row)===value);return this},order(){return this},limit(){return this},range(a,b){range=[a,b];return this},then(resolve,reject){
       let data=rows[table].filter(row=>filters.every(filter=>filter(row)));const count=data.length;
       if(range)data=data.slice(range[0],range[1]+1);
       return Promise.resolve({data,count,error:null}).then(resolve,reject);

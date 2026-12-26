@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {quotesPage} from '../src/orcamentos-ui.js';
 
-test('busca por nome e documento preenche contatos e salva vínculo; novo cliente permite dados livres',async()=>{
+test('busca por nome e documento preenche contatos e salva vínculo; novo cliente permite dados livres',async t=>{
   const dom=new JSDOM('<main id="page"></main>');
+  t.after(()=>dom.window.close());
   global.document=dom.window.document;global.FormData=dom.window.FormData;
   let saved;
   const client={id:'client-1',nome:'Clínica Teste',documento:'123.456.789-00',telefone:'98999999999',email:'teste@example.com'};
   const db={from(table){let payload;return {
-    select(){return this},order(){return this},range(){return this},
+    select(){return this},is(){return this},order(){return this},range(){return this},
     insert(p){payload=p;return this},update(p){payload=p;return this},eq(){return this},
     single:async()=>{saved=payload;return {data:{id:'quote-1',...payload}}},
     then(resolve){return Promise.resolve({data:table==='clientes'?[client]:[]}).then(resolve)}

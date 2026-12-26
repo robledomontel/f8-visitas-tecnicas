@@ -1,5 +1,4 @@
 import {scanFloorPlan} from './digitalizacao-ui.js';
-import {projectPdfFile,shareProjectFile,downloadProjectFile} from './projeto-pdf.js';
 const OWNER='922c325a-19c7-45fc-958a-8c7e561a9a73';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function conePath(c){
@@ -28,11 +27,12 @@ export function projectsPage({db,el,profile,back}){
  let pdfFile=null,pdfRevision=0;
  function invalidatePdf(){pdfRevision++;pdfFile=null;for(const id of ['shareProject','downloadProject']){const button=body.querySelector('#'+id);if(button)button.hidden=true;}}
  if(kind==='cftv'){
+ let pdfTools;
  const exportButton=body.querySelector('#exportProject'),shareButton=body.querySelector('#shareProject'),downloadButton=body.querySelector('#downloadProject');
  exportButton.onclick=async()=>{if(busy)return;if(!plan.image){status.textContent='Adicione a planta baixa antes de exportar.';return;}busy=true;exportButton.disabled=true;status.textContent='Preparando PDF…';const revision=pdfRevision;const snapshot={nome:form.elements.nome.value.trim()||'Projeto CFTV',cliente:form.elements.cliente.value.trim(),observacoes:form.elements.observacoes.value,planta:structuredClone(plan)};
- try{const generated=await projectPdfFile(snapshot);if(revision!==pdfRevision){status.textContent='O projeto mudou durante a geração. Toque em Exportar PDF novamente.';return;}pdfFile=generated;shareButton.hidden=false;downloadButton.hidden=false;status.textContent='PDF pronto. Toque em Compartilhar PDF para enviar por WhatsApp ou e-mail, ou em Baixar PDF.';}catch{status.textContent='Não foi possível gerar o PDF. Tente novamente.';}finally{busy=false;exportButton.disabled=false;}};
- shareButton.onclick=async()=>{if(!pdfFile)return;shareButton.disabled=true;try{status.textContent=await shareProjectFile(pdfFile);}catch(error){if(error.name!=='AbortError')status.textContent='Não foi possível compartilhar. Tente novamente ou use Baixar PDF.';}finally{shareButton.disabled=false;}};
- downloadButton.onclick=()=>{if(pdfFile){downloadProjectFile(pdfFile);status.textContent='PDF baixado para enviar como anexo.';}};
+ try{pdfTools=await import('./projeto-pdf.js');const generated=await pdfTools.projectPdfFile(snapshot);if(revision!==pdfRevision){status.textContent='O projeto mudou durante a geração. Toque em Exportar PDF novamente.';return;}pdfFile=generated;shareButton.hidden=false;downloadButton.hidden=false;status.textContent='PDF pronto. Toque em Compartilhar PDF para enviar por WhatsApp ou e-mail, ou em Baixar PDF.';}catch{status.textContent='Não foi possível gerar o PDF. Tente novamente.';}finally{busy=false;exportButton.disabled=false;}};
+ shareButton.onclick=async()=>{if(!pdfFile)return;shareButton.disabled=true;try{status.textContent=await pdfTools.shareProjectFile(pdfFile);}catch(error){if(error.name!=='AbortError')status.textContent='Não foi possível compartilhar. Tente novamente ou use Baixar PDF.';}finally{shareButton.disabled=false;}};
+ downloadButton.onclick=()=>{if(pdfFile){pdfTools.downloadProjectFile(pdfFile);status.textContent='PDF baixado para enviar como anexo.';}};
  body.addEventListener('input',invalidatePdf);
  }
 
