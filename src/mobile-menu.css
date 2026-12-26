@@ -1,10 +1,12 @@
 /* Same mobile layout even on pages opened before the manager dashboard loads. */
-#f8Mobile,#f8Mobile [hidden]{display:none}
+#f8Mobile,#f8Mobile [hidden],.mobileVisitActions{display:none}
 @media screen and (max-width:760px),
        screen and (pointer:coarse) and (orientation:landscape) and (max-height:520px) and (max-width:1024px){
   .mg .mg-desktop{display:none}
   .layout{display:block;min-height:calc(100dvh - 68px)}
   .layout>nav.animatedNav,.layout>#moreOptions{display:none}
+  .mobileVisitActions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .mobileVisitActions button{flex:1 0 auto;min-height:44px;padding:10px 12px;font-size:14px}
   #page,#app>main.hub,#projectsContent,#patioContent,.mg .mg-body{
     padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))
   }
@@ -48,7 +50,6 @@
   }
   #f8Mobile .mobileTitle{display:flex;align-items:center;justify-content:space-between;font-size:18px}
   #f8Mobile .mobileTitle button{width:44px;padding:0}
-  #f8Mobile .mobileAreas>strong{display:block;margin-top:18px;font-size:14px;color:#516881}
   #f8Mobile .mobileLinks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
   #f8Mobile .mobileLinks button{
     text-align:left;justify-content:flex-start;gap:8px;

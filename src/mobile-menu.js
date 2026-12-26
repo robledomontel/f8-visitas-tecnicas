@@ -38,10 +38,7 @@ const teamTabs=[
   ['controle','home','Início'],['gerenciar','check','Visitas'],['nova','add','Nova visita'],
   ['clientes','people','Clientes'],['areas','grid','Áreas']
 ];
-const visitLinks=[
-  ['home','home','Painel Arklok'],['nova','add','Nova visita'],['gerenciar','pen','Gerenciar visitas'],
-  ['visitas','file','Relatórios'],['pendencias','alert','Pendências']
-];
+const controlPages=['contrato','home','nova','gerenciar','visitas','pendencias'];
 
 const link=([route,symbol,label])=>
   `<button type="button" data-route="${route}">${icon(symbol)}<span>${label}</span></button>`;
@@ -62,8 +59,6 @@ export function mountMobileMenu(host,profile,initial,navigate){
       <section class="mobileAreas" id="mobileAreas" aria-label="Áreas do sistema">
         <div class="mobileTitle"><strong>Áreas do sistema</strong><button type="button" aria-label="Fechar áreas">${icon('close')}</button></div>
         <div class="mobileLinks">${areas.map(link).join('')}</div>
-        <strong>Visitas · Arklok</strong>
-        <div class="mobileLinks">${visitLinks.map(link).join('')}</div>
       </section>
     </div>`;
   const bar=root.querySelector('.mg-bar');
@@ -74,7 +69,7 @@ export function mountMobileMenu(host,profile,initial,navigate){
   let route=initial;
   toggle.setAttribute('aria-controls',sheet.id);
   function highlight(){
-    const parent=route==='contrato'?'controle':route;
+    const parent=controlPages.includes(route)?'controle':route;
     const primary=layers.hidden&&tabs.some(([id])=>id===route)?route:'areas';
     toggle.setAttribute('aria-expanded',String(!layers.hidden));
     for(const b of bar.querySelectorAll('button')){

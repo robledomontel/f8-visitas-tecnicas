@@ -17,6 +17,23 @@ function checkBar(document,selected,labels=managerLabels){
   assert.deepEqual(controls.filter(b=>b.hasAttribute('aria-current')).map(b=>b.dataset.route),[selected]);
 }
 
+test('Áreas exibe apenas os módulos do sistema permitidos, sem a seção de visitas',()=>{
+  const {window}=new JSDOM('<div id="app"></div>');
+  const host=window.document.querySelector('#app');
+  for(const profile of [owner,team]){
+    const menu=mountMobileMenu(host,profile,'home',()=>{});
+    menu.querySelector('.mg-bar [data-route=areas]').click();
+    const sheet=menu.querySelector('.mobileAreas');
+    assert.equal(sheet.closest('[hidden]'),null);
+    assert.equal(sheet.querySelectorAll('.mobileLinks').length,1);
+    assert.doesNotMatch(sheet.textContent,/Arklok/i);
+    assert.deepEqual([...sheet.querySelectorAll('[data-route]')].map(b=>b.textContent),profile===owner
+      ?['Ficha de Controle','Orçamentos','Controle financeiro','Clientes','Agenda e preventivas','Projetos','Senhas','Histórico e recuperação']
+      :['Ficha de Controle','Clientes']);
+  }
+  window.close();
+});
+
 test('o destaque de Áreas acompanha cada módulo e volta à guia atual ao fechar',()=>{
   const {window}=new JSDOM('<div id="app"></div>'),d=window.document;
   const host=d.querySelector('#app'),events=[];
@@ -34,7 +51,8 @@ test('o destaque de Áreas acompanha cada módulo e volta à guia atual ao fecha
   for(const name of ['projetos','sistemas','controle','recuperacao','orcamentos','contrato','home','nova','gerenciar','visitas','pendencias']){
     root.setRoute(name);checkBar(d,'areas');
     toggle.click();
-    assert.equal(root.querySelector('.mobileAreas [aria-current]').dataset.route,name==='contrato'?'controle':name);
+    const selected=['projetos','sistemas','recuperacao','orcamentos'].includes(name)?name:'controle';
+    assert.equal(root.querySelector('.mobileAreas [aria-current]').dataset.route,selected);
     root.querySelector('.mobileShade').click();checkBar(d,'areas');
   }
   assert.equal(events.length,0);
@@ -46,7 +64,7 @@ test('o rodapé da equipe mantém somente os destinos permitidos',()=>{
   const host=d.querySelector('#app'),events=[];
   const root=mountMobileMenu(host,team,'controle',name=>events.push(name));
   checkBar(d,'controle',['Início','Visitas','Nova visita','Clientes','Áreas']);
-  const allowed=['controle','gerenciar','clientes','areas','nova','home','visitas','pendencias'];
+  const allowed=['controle','gerenciar','clientes','areas','nova'];
   for(const b of root.querySelectorAll('button[data-route]'))assert.ok(allowed.includes(b.dataset.route));
   root.querySelector('.mg-bar [data-route=gerenciar]').click();
   assert.deepEqual(events,['gerenciar']);
@@ -102,10 +120,16 @@ test('o mesmo rodapé atravessa painel, módulos e fichas de contrato sem acumul
     assert.deepEqual([...d.querySelectorAll('.mg-bar svg')].map(svg=>svg.innerHTML),icons);
   }
   for(const [route,selector] of [['orcamentos','#quoteSearch'],['recuperacao','#snapshots'],['projetos','#projectBody'],
-    ['sistemas','#systemsBack'],['controle','#openArklok'],['home','[data-visit-filter]'],['gerenciar','#visitSearch'],['visitas','#page h1'],['pendencias','#page h1']]){
+    ['sistemas','#systemsBack'],['controle','#openArklok']]){
     await area(route);checkBar(d,'areas');assert.ok($(selector),route);
     assert.equal($('.mobileAreas [aria-current]').dataset.route,route);
     assert.equal(timers.size,route==='orcamentos'?1:0);
+  }
+  for(const [action,selector] of [['[data-go=gerenciar]','#visitSearch'],['[data-go=visitas]','#page h1'],['[data-visit-filter=pendencias]','#page h1']]){
+    await click('#openArklok');assert.ok($('[data-visit-filter]'));
+    await click('#page '+action);checkBar(d,'areas');assert.ok($(selector));
+    assert.equal($('.mobileAreas [aria-current]').dataset.route,'controle');
+    await area('controle');
   }
   for(const category of ['patio-norte','shopping-ilha','mirante-peninsula','executive-lake-center']){
     await area('controle');await click('[data-control-category="'+category+'"]');
@@ -123,11 +147,12 @@ test('entrada pela notificação da agenda marca Agenda antes de passar pelo in�
 });
 
 test('a navegação de campo não executa consultas exclusivas do gestor',async t=>{
-  const {d,tab,area,reads}=await setup(t,team);
+  const {d,tab,area,click,reads}=await setup(t,team);
   const labels=['Início','Visitas','Nova visita','Clientes','Áreas'];
   checkBar(d,'controle',labels);
   await tab('gerenciar');checkBar(d,'gerenciar',labels);
-  await area('pendencias');checkBar(d,'areas',labels);
+  await area('controle');await click('#openArklok');
+  await click('[data-visit-filter=pendencias]');checkBar(d,'areas',labels);
   await tab('controle');checkBar(d,'controle',labels);
   assert.ok(!reads.some(name=>/painel|financeiro|orcamentos|agenda/.test(name)));
 });
@@ -152,7 +177,8 @@ test('projetos, senhas e visitas preservam alterações quando a navegação é 
   window.confirm=()=>false;
   await tab('financeiro');assert.equal($('#cftvForm [name=cliente]').value,'Teste');checkBar(d,'areas');
   window.confirm=()=>true;
-  await area('nova');edit('#visit [name=numero_chamado]');
+  await area('controle');await click('#openArklok');await click('#page [data-go=nova]');
+  edit('#visit [name=numero_chamado]');
   window.confirm=()=>false;
   await tab('clientes');assert.equal($('#visit [name=numero_chamado]').value,'Teste');checkBar(d,'areas');
   window.confirm=()=>true;
