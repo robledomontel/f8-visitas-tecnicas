@@ -5,18 +5,30 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const date=v=>v?.split('-').reverse().join('/')||'—';
 const options=(items,value)=>items.map(v=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(v)}</option>`).join('');
-export async function financePage({db,el,profile,back}){
+export async function financePage({db,el,profile,back,initial}){
  if(profile.id!==ROBLEDO_ID){el.innerHTML='<p role="alert">Acesso não autorizado.</p>';return}
  let opening=0;let rows=[],month=today().slice(0,7),type='',status='',query='',dueScope='';
- async function load(){el.innerHTML='<p role="status">Carregando controle financeiro…</p>';rows=[];for(let start=0;;start+=500){const {data,error}=await db.from('financeiro_f8').select('*,financeiro_baixas(*)').order('vencimento',{ascending:false}).order('id').range(start,start+499);if(error){el.innerHTML='<p role="alert">Não foi possível carregar o financeiro.</p><button id="retryFinance">Tentar novamente</button>';el.querySelector('button').onclick=load;return}rows.push(...data.filter(r=>!r.excluido_em));if(data.length<500)break}render()}
+ const fromPanel=['entrada','saida'].includes(initial?.type)&&['atrasado','hoje','semana'].includes(initial.scope);
+ if(fromPanel){
+   type=initial.type;
+   status=initial.scope==='atrasado'?'atrasado':'pendente';
+   if(status==='pendente')dueScope=initial.scope;
+ }
+ let jump=fromPanel;
+ async function load(){el.innerHTML='<p role="status">Carregando controle financeiro…</p>';rows=[];for(let start=0;;start+=500){const {data,error}=await db.from('financeiro_f8').select('*,financeiro_baixas(*)').order('vencimento',{ascending:false}).order('id').range(start,start+499);if(error){el.innerHTML='<p role="alert">Não foi possível carregar o financeiro.</p><button id="retryFinance">Tentar novamente</button>';el.querySelector('button').onclick=load;return}rows.push(...data.filter(r=>!r.excluido_em));if(data.length<500)break}render();
+   if(jump&&el.isConnected){
+     jump=false;
+     el.querySelector('#financeEntries')?.scrollIntoView?.({block:'start'});
+   }
+ }
  function render(){
  const s=summarize(rows,month),due=dueSummary(rows),expenses=expenseGroups(rows,month);
  const months=Array.from({length:6},(_,i)=>{const [y,m]=month.split('-').map(Number),d=new Date(Date.UTC(y,m-6+i,1)),key=d.toISOString().slice(0,7);return {key,...summarize(rows,key)}}),max=Math.max(1,...months.flatMap(m=>[m.entrada,m.saida]));
- el.innerHTML=`<div class="welcome"><div><h1>Controle financeiro</h1><p class="muted">Entradas, saídas e compromissos da F8</p></div><div class="actions"><button class="ghost" id="financeBack">Áreas</button><button id="newIncome">+ Entrada</button><button id="newExpense">+ Saída</button></div></div>
+ el.innerHTML=`<div class="welcome"><div><h1>Controle financeiro</h1><p class="muted">Entradas, saídas e compromissos da F8</p></div><div class="actions"><button class="ghost" id="financeBack">Início</button><button id="newIncome">+ Entrada</button><button id="newExpense">+ Saída</button></div></div>
  <section class="cards dueCards"><button data-due="entrada"><b>${money(due.receberAtrasado)}</b><span>A receber vencido — todos os meses</span></button><button data-due="saida"><b>${money(due.pagarAtrasado)}</b><span>A pagar vencido — todos os meses</span></button><button data-due="hoje"><b>${money(due.hoje)}</b><span>Vence hoje · entradas e saídas</span></button><button data-due="semana"><b>${money(due.semana)}</b><span>Próximos 7 dias · entradas e saídas</span></button></section><label class="financeMonth">Mês de referência<input id="financeMonth" type="month" required value="${month}"></label>
  <div class="cards financeCards">${[['Entradas recebidas',s.entrada,'income','entrada','liquidado'],['Saídas pagas',s.saida,'expense','saida','liquidado'],['Resultado do mês',s.resultado,''],['A receber no mês',s.receber,'','entrada','pendente'],['A pagar no mês',s.pagar,'','saida','pendente'],['Saldo dos lançamentos',s.saldo,'']].map(([label,value,cls,filterType,filterStatus])=>`<article class="${cls}" ${filterType?`role="button" tabindex="0" data-finance-type="${filterType}" data-finance-status="${filterStatus}" aria-label="${label}: ver lançamentos de ${month.split('-').reverse().join('/')}"`:""}><b>${money(value)}</b><span>${label}</span></article>`).join('')}</div><p class="muted">Saldo acumulado de todos os lançamentos liquidados. Cadastre o saldo inicial como entrada ou saída na categoria Outras. Não inclui valores pendentes.</p>
  <section class="financeChart"><h2>Entradas e saídas — últimos 6 meses</h2><p><span class="income">■ Entradas recebidas</span> · <span class="expense">■ Saídas pagas</span></p><div class="financeBars" role="img" aria-label="Comparação mensal de entradas recebidas e saídas pagas">${months.map(m=>`<div class="financeBarGroup"><div class="financePair"><div class="incomeBar" style="height:${m.entrada/max*160}px" title="Entradas: ${money(m.entrada)}"></div><div class="expenseBar" style="height:${m.saida/max*160}px" title="Saídas: ${money(m.saida)}"></div></div><b>${m.key.slice(5)}/${m.key.slice(2,4)}</b><span class="income">${money(m.entrada)}</span><span class="expense">${money(m.saida)}</span></div>`).join('')}</div></section>
- <section class="financeChart"><h2>Onde mais gastei no mês</h2>${expenses.map(e=>`<div class="row"><span>${esc(e.label)}</span><b>${money(e.value)}</b></div>`).join('')||'<p>Nenhuma saída paga neste mês.</p>'}</section><section id="financeEntries"><h2>Lançamentos ${status==='atrasado'?'vencidos de todos os meses':dueScope==='hoje'?'de hoje':dueScope==='semana'?'dos próximos 7 dias':''}</h2><button id="exportFinance" type="button" class="ghost">Exportar lista CSV</button><div class="financeFilters"><label>Buscar<input id="financeSearch" value="${esc(query)}" placeholder="Descrição, pessoa ou categoria"></label><label>Tipo<select id="financeType"><option value="">Todos</option>${options(['entrada','saida'],type)}</select></label><label>Situação<select id="financeStatus"><option value="">Todas</option>${options(['pendente','liquidado','cancelado','atrasado'],status)}</select></label></div><p class="muted">Recebidos e pagos são filtrados pela data de pagamento; pendentes e cancelados, pelo vencimento.</p><div id="financeList"></div></section>`;
+ <section class="financeChart"><h2>Onde mais gastei no mês</h2>${expenses.map(e=>`<div class="row"><span>${esc(e.label)}</span><b>${money(e.value)}</b></div>`).join('')||'<p>Nenhuma saída paga neste mês.</p>'}</section><section id="financeEntries" style="scroll-margin-top:95px"><h2>${(dueScope||status==='atrasado')&&type?(type==='entrada'?'Recebimentos':'Pagamentos'):'Lançamentos'} ${status==='atrasado'?'vencidos de todos os meses':dueScope==='hoje'?'de hoje':dueScope==='semana'?'dos próximos 7 dias':''}</h2>${dueScope||status==='atrasado'?'<button id="clearDue" class="ghost" type="button">Voltar ao mês selecionado</button> ':''}<button id="exportFinance" type="button" class="ghost">Exportar lista CSV</button><div class="financeFilters"><label>Buscar<input id="financeSearch" value="${esc(query)}" placeholder="Descrição, pessoa ou categoria"></label><label>Tipo<select id="financeType"><option value="">Todos</option>${options(['entrada','saida'],type)}</select></label><label>Situação<select id="financeStatus"><option value="">Todas</option>${options(['pendente','liquidado','cancelado','atrasado'],status)}</select></label></div><p class="muted">Recebidos e pagos são filtrados pela data de pagamento; pendentes e cancelados, pelo vencimento.</p><div id="financeList"></div></section>`;
  el.querySelectorAll('[data-finance-type]').forEach(card=>{const apply=()=>{dueScope='';type=card.dataset.financeType;status=card.dataset.financeStatus;query='';render();const section=el.querySelector('#financeEntries');section.scrollIntoView?.({behavior:'smooth',block:'start'});el.querySelector('#financeType').focus({preventScroll:true})};card.onclick=apply;card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();apply()}}});
  el.querySelectorAll('[data-due]').forEach(b=>b.onclick=()=>{query='';const v=b.dataset.due;dueScope=['hoje','semana'].includes(v)?v:'';type=dueScope?'':v;status=dueScope?'':'atrasado';render()});
  let filtered=[];
@@ -28,7 +40,7 @@ export async function financePage({db,el,profile,back}){
      if(type&&r.tipo!==type)return false;
      if(term&&!`${r.descricao} ${r.pessoa} ${r.categoria} ${r.subcategoria}`.toLowerCase().includes(term))return false;
      if(dueScope){
-       if(r.status!=='pendente'||(status&&status!=='pendente'))return false;
+       if(r.status!=='pendente'||outstanding(r)<=0||(status&&status!=='pendente'))return false;
        return dueScope==='hoje'?r.vencimento===day:r.vencimento>day&&r.vencimento<=through;
      }
      if(status==='atrasado')return isOverdue(r,day);
@@ -39,6 +51,8 @@ export async function financePage({db,el,profile,back}){
    el.querySelectorAll('[data-edit-finance]').forEach(b=>b.onclick=()=>form(rows.find(r=>r.id===b.dataset.editFinance)));
  }
  renderEntries();
+ const clearDue=el.querySelector('#clearDue');
+ if(clearDue)clearDue.onclick=()=>{query=type=status=dueScope='';render();};
  el.querySelector('#exportFinance').onclick=()=>{const cell=v=>String(v??'').replace(/^[=+@-]/,"'").replaceAll('"','""');download('\ufeff'+[['Descrição','Pessoa','Tipo','Valor','Baixado','Restante','Vencimento','Situação'],...filtered.map(r=>[r.descricao,r.pessoa,r.tipo,r.valor,paid(r),outstanding(r),r.vencimento,r.status])].map(line=>line.map(v=>'"'+cell(v)+'"').join(';')).join('\r\n'),'Financeiro-F8.csv','text/csv;charset=utf-8')};
  el.querySelector('#financeBack').onclick=back;el.querySelector('#newIncome').onclick=()=>form({tipo:'entrada'});el.querySelector('#newExpense').onclick=()=>form({tipo:'saida'});
  el.querySelector('#financeMonth').onchange=e=>{if(e.target.value){dueScope='';if(status==='atrasado')status='';month=e.target.value;render()}};el.querySelector('#financeType').onchange=e=>{type=e.target.value;render()};el.querySelector('#financeStatus').onchange=e=>{status=e.target.value;dueScope='';render()};el.querySelector('#financeSearch').oninput=e=>{query=e.target.value;renderEntries()};

@@ -3,20 +3,29 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 import {setImmediate as nextTick} from 'node:timers/promises';
 import {JSDOM} from 'jsdom';
-import {OWNER} from '../src/f8-utils.js';
+import {OWNER,today} from '../src/f8-utils.js';
 
 test('atalhos abrem diretamente, o painel mantém os indicadores e a última navegação prevalece',async t=>{
   const dom=new JSDOM('<div id="app"></div>',{url:'https://f8.test/',pretendToBeVisual:true});
   const {window}=dom;
   Object.assign(globalThis,{document:window.document,window,FormData:window.FormData,localStorage:window.localStorage});
   window.matchMedia=()=>({matches:true});
-  const timers=new Set(),calls=[],modules=[];
-  window.setInterval=(fn,ms)=>{assert.equal(ms,30000);timers.add(fn);return fn;};
-  window.clearInterval=fn=>timers.delete(fn);
+  const timers=new Set(),panelTimers=new Set(),calls=[],modules=[];
+  window.setInterval=(fn,ms)=>{
+    if(ms===60000)panelTimers.add(fn);
+    else{assert.equal(ms,30000);timers.add(fn);}
+    return fn;
+  };
+  window.clearInterval=fn=>{timers.delete(fn);panelTimers.delete(fn);};
   const profile={id:OWNER,ativo:true,nome:'Teste'};
   let waiting;
   globalThis.testDatabase={
     auth:{getSession:async()=>({data:{session:{user:{id:OWNER}}}})},
+    rpc(name){
+      if(name==='f8_proximo_orcamento')return Promise.resolve({data:'000021'});
+      assert.equal(name,'f8_painel_gestor');
+      return Promise.resolve({data:{dia:today(),caixa:[],propostas:{enviados:0,vencidos:0,rascunhos:0},visitas:0,concluidas:0,atrasadas:0,hoje:[]}});
+    },
     from(table){
       let head=false;
       return {
@@ -42,14 +51,14 @@ test('atalhos abrem diretamente, o painel mantém os indicadores e a última nav
   const go=async (s)=>{const button=$(s);assert.ok(button,s);await button.onclick();};
   await import('../src/main.js');
   await nextTick();
-  assert.ok($('#openQuotes'));
+  assert.ok($('#openQuotes'));assert.equal(panelTimers.size,1);
   for(const [shortcut,ready,reads] of [
     ['#openFinance','#financeMonth',['financeiro_f8']],
     ['#hubAgenda','#newSchedule',['agenda_f8','clientes']],
     ['#hubClients','#clientList',['clientes']],
     ['#openQuotes','#quoteSearch',['orcamentos_f8']]
   ]){
-    await go(shortcut);assert.ok($(ready),ready);
+    await go(shortcut);assert.ok($(ready),ready);assert.equal(panelTimers.size,0);
     assert.deepEqual(calls.splice(0).sort(),reads.sort());
     if(shortcut==='#openQuotes'){
       assert.equal(timers.size,1);
@@ -59,8 +68,24 @@ test('atalhos abrem diretamente, o painel mantém os indicadores e a última nav
       await [...timers][0]();
       assert.deepEqual(calls.splice(0),['orcamentos_f8']);
     }
-    await go('[data-page=hub]');assert.equal(timers.size,0);
+    await go('[data-page=hub]');assert.equal(timers.size,0);assert.equal(panelTimers.size,1);
   }
+  for(const [key,selector,pattern] of [
+    ['[data-stat=sent]','.quoteDestination',/Enviado/],
+    ['[data-stat=draft]','.quoteDestination',/Rascunho/],
+    ['[data-stat=late]','#financeEntries h2',/Recebimentos vencidos/],
+    ['[data-stat=visits]','#page h1',/Visitas hoje/],
+    ['#mgToday','[data-filter="hoje"][aria-pressed="true"]',/Hoje/],
+    ['#mgBook','#page h1',/Novo agendamento/],
+    ['#mgNewQuote','#page h1',/Novo orçamento/]
+  ]){
+    await go(key);assert.ok($(selector),key);assert.match($(selector).textContent,pattern);
+    assert.equal(panelTimers.size,0);
+    await go('[data-page=hub]');assert.equal(panelTimers.size,1);
+  }
+  await go('[data-kind=saida]');await go('[data-period=semana]');
+  assert.match($('#financeEntries h2').textContent,/Pagamentos dos próximos 7 dias/);
+  await go('[data-page=hub]');calls.length=0;
   await go('#openVisits');await go('#openArklok');
   assert.equal(document.querySelectorAll('[data-visit-filter]').length,6);
   assert.equal(calls.splice(0).length,6);

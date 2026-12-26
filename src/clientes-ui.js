@@ -11,7 +11,18 @@ export function clientPayload(form) {
   return Object.fromEntries(fields.map(name => [name, form.elements[name].value.trim() || null]));
 }
 
-export async function clientsPage({db, el,profile,onVisit,category='arklok'}) {
+export async function clientsPage({db, el,profile,onVisit,category='arklok',initial}) {
+  if(initial?.id&&profile?.id===OWNER){
+    const back=()=>clientsPage({db,el,profile,onVisit,category});
+    try{
+      const {data:client,error}=await db.from('clientes').select('*').eq('id',initial.id).is('excluido_em',null).maybeSingle();
+      if(!el.isConnected)return;
+      if(!error&&client)return clientFile({db,el,profile,client,category,back,onVisit});
+    }catch{}
+    el.innerHTML='<p role="alert">Não foi possível abrir este cadastro.</p><button>Ver clientes</button>';
+    el.querySelector('button').onclick=back;
+    return;
+  }
   el.innerHTML = '<h1>Clientes</h1><p id="clientMessage" role="status"></p><div id="clientForm"></div><div id="clientList"></div>';
   const message = el.querySelector('#clientMessage');
   let clients;

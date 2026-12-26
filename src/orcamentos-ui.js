@@ -44,7 +44,7 @@ function quoteDashboard(rows,selectedStatus="Todos",period="all",year="",month="
  <p class="muted" style="margin-bottom:0">Aprovação não significa recebimento. Valores incluem itens, descontos e acréscimos.</p></section>`;
 }
 
-export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
+export async function quotesPage({db,el,profile,back,onVisit,onFinance,onSchedule,initial}){
   if(profile.id!==ROBLEDO_ID){el.innerHTML='<p class="notice">Acesso não autorizado.</p>';return}
   el.dispose?.();
   const view=el.ownerDocument.defaultView;
@@ -63,12 +63,12 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
   catch{
     if(!active())return;
     el.innerHTML='<p class="notice">Não foi possível carregar os orçamentos.</p><button id="retryQuotes">Tentar novamente</button>';
-    el.querySelector('#retryQuotes').onclick=()=>quotesPage({db,el,profile,back,onVisit,onFinance});
+    el.querySelector('#retryQuotes').onclick=()=>quotesPage({db,el,profile,back,onVisit,onFinance,onSchedule,initial});
     return;
   }
   if(!active())return;
   let refreshing=false;
-  let selectedStatus="Todos";
+  let selectedStatus=['Enviado','Rascunho'].includes(initial?.status)?initial.status:'Todos';
   let searchTerm="";
   let period="all",year=String(new Date().getFullYear()),month=String(new Date().getMonth()+1).padStart(2,"0"),start="",end="";
   const filteredByPeriod=()=>periodRows(rows,period,year,month,start,end);
@@ -105,8 +105,15 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
     const term=searchTerm.toLowerCase().trim();
     const filtered=filteredByPeriod().filter(q=>(selectedStatus==='Todos'||q.status===selectedStatus)
       &&(q.cliente+' '+q.numero+' '+q.projeto+(q.clientes?.excluido_em?' cliente arquivado':'')).toLowerCase().includes(term));
+    const day=today();
+    const expired=q=>q.status==='Enviado'&&q.validade&&q.validade<day;
+    if(selectedStatus==='Enviado')filtered.sort((a,b)=>Number(!!expired(b))-Number(!!expired(a)));
     const target=el.querySelector('.quoteList');if(!target)return;
-    target.innerHTML=filtered.map(q=>`<article class="row quoteRow"><div><b>#${esc(q.numero)} · ${esc(q.cliente)}</b><span>${esc(q.projeto||'Sem título')} · ${date(q.data)} · ${esc(q.status)}</span>${q.clientes?.excluido_em?'<span class="notice" style="display:block;width:fit-content;padding:4px 8px;margin-top:6px">Cliente arquivado</span>':''}</div><div class="actions"><strong>${money(total(q))}</strong><button data-edit="${q.id}" class="ghost">Abrir</button></div></article>`).join('')||'<p class="notice">Nenhum orçamento encontrado para o filtro selecionado.</p>';
+    target.innerHTML=filtered.map(q=>`<article class="row quoteRow"><div><b>#${esc(q.numero)} · ${esc(q.cliente)}</b><span>${esc(q.projeto||'Sem título')} · ${date(q.data)} · ${esc(q.status)}</span>${expired(q)?`<span class="expense">Validade vencida em ${date(q.validade)}</span>`:''}${q.clientes?.excluido_em?'<span class="notice" style="display:block;width:fit-content;padding:4px 8px;margin-top:6px">Cliente arquivado</span>':''}</div><div class="actions"><strong>${money(total(q))}</strong>${onSchedule&&selectedStatus==='Enviado'&&q.cliente_id&&!q.clientes?.excluido_em?`<button data-return="${q.id}" class="ghost">Agendar retorno</button>`:''}<button data-edit="${q.id}" class="ghost">Abrir</button></div></article>`).join('')||'<p class="notice">Nenhum orçamento encontrado para o filtro selecionado.</p>';
+    target.querySelectorAll('[data-return]').forEach(b=>b.onclick=()=>{
+      const q=filtered.find(r=>r.id===b.dataset.return);
+      if(q&&active())return onSchedule({cliente_id:q.cliente_id,titulo:'Retorno do orçamento #'+q.numero+(q.projeto?' · '+q.projeto:'')});
+    });
     target.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>form(rows.find(q=>q.id===b.dataset.edit)));
   }
   function list(query=searchTerm){
@@ -114,11 +121,13 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
     searchTerm=query;
     
     el.innerHTML=`<div class="welcome"><div><h1>Orçamentos</h1><p class="muted">Propostas comerciais da F8</p></div><button id="newQuote" class="primary">+ Novo orçamento</button></div>
-      <div id="quoteDashboard">${dashboardHtml()}</div><div class="quoteToolbar"><input id="quoteSearch" aria-label="Buscar orçamento" placeholder="Buscar cliente, projeto ou número" value="${esc(query)}"></div>
+      <div id="quoteDashboard">${dashboardHtml()}</div><div class="quoteDestination" style="scroll-margin-top:95px">${selectedStatus!=='Todos'?`<div class="inline"><b>Filtro ativo · ${esc(selectedStatus)}</b><button type="button" class="ghost" id="clearQuoteStatus">Todos os orçamentos</button></div>`:''}</div><div class="quoteToolbar"><input id="quoteSearch" aria-label="Buscar orçamento" placeholder="Buscar cliente, projeto ou número" value="${esc(query)}"></div>
       <div class="quoteList"></div>`;
     bindDashboard();
     renderQuoteList();
     startRefresh();
+    const reset=el.querySelector('#clearQuoteStatus');
+    if(reset)reset.onclick=()=>{selectedStatus='Todos';list(searchTerm)};
     el.querySelector('#newQuote').onclick=()=>form();
     el.querySelector('#quoteSearch').oninput=e=>{searchTerm=e.target.value;renderQuoteList()};
 
@@ -311,5 +320,15 @@ export async function quotesPage({db,el,profile,back,onVisit,onFinance}){
       };
     }
   }
+  if(initial?.newRecord)return form();
+  if(initial?.id){
+    const found=rows.find(r=>r.id===initial.id);
+    if(found)return form(found);
+  }
   list();
+  if(initial?.id){
+    const notice=el.ownerDocument.createElement('p');notice.textContent='Orçamento indisponível. Confira a lista atualizada.';
+    notice.setAttribute('role','status');el.prepend(notice);
+  }
+  if(initial?.status)el.querySelector('.quoteDestination')?.scrollIntoView?.({block:'start'});
 }

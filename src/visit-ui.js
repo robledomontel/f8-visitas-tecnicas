@@ -99,6 +99,10 @@ export async function visitForm({db, el, id, back, category='arklok'}) {
       id ? allRows(()=>db.from('fotos_visita').select('*').eq('visita_id',id).order('criado_em').order('id')) : [],
     ]);
   } catch (error) {el.innerHTML = `<p role="alert">Não foi possível abrir o cadastro: ${esc(error.message)}</p>`; return;}
+  if(id&&(!visit||visit.excluido_em)){
+    el.innerHTML='<p role="alert">Esta visita não está mais disponível.</p><button>Voltar</button>';
+    el.querySelector('button').onclick=back;return;
+  }
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
   const v = visit || {data_visita: today, status:'em_andamento', tipo:'Corretiva'};
