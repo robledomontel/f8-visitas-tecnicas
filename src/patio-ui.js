@@ -16,6 +16,7 @@ export async function patioPage({db,el,back,category='patio-norte',initial}){
  let filter='current',rows=[];
  const shell=body=>{el.innerHTML=`<button class="ghost" id="patioBack">← ${initial?"Início":"Ficha de Controle"}</button><h1>${config.title}</h1>${body}`;el.querySelector('#patioBack').onclick=back;};
  async function list(){
+ el.canLeave=null;
  shell('<p role="status">Carregando atendimentos…</p>');
  try{rows=await allRows(()=>table().select('*').order('data',{ascending:false}).order('numero',{ascending:false}));render();}catch(e){shell(`<p role="alert">${esc(e.message)}</p><button id="retry">Tentar novamente</button>`);el.querySelector('#retry').onclick=list;}
  }
@@ -52,7 +53,9 @@ export async function patioPage({db,el,back,category='patio-norte',initial}){
  const point=e=>{const rect=canvas.getBoundingClientRect();return [(e.clientX-rect.left)*600/rect.width,(e.clientY-rect.top)*260/rect.height];};
  canvas.onpointerdown=e=>{drawing=true;dirty=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...point(e));ctx.lineTo(...point(e));ctx.stroke();};canvas.onpointermove=e=>{if(drawing){ctx.lineTo(...point(e));ctx.stroke();}};const stop=()=>{if(drawing){drawing=false;signature=canvas.toDataURL('image/png');}};canvas.onpointerup=stop;canvas.onpointercancel=stop;
  el.querySelector('#clearSignature').onclick=()=>{ctx.clearRect(0,0,600,260);signature=null;dirty=true;};f.oninput=()=>{dirty=true;};
- const leave=()=>{if(!dirty||confirm('Sair sem salvar as alterações?'))return initial?back():list();};el.querySelector('#patioCancel').onclick=leave;el.querySelector('#patioBack').onclick=()=>{if(!dirty||confirm('Sair sem salvar as alterações?'))back();};
+ el.canLeave=()=>!f.querySelector('button[type="submit"]').disabled&&(!dirty||confirm('Sair sem salvar as alterações?'));
+ el.querySelector('#patioCancel').onclick=()=>{if(el.canLeave())return initial?back():list();};
+ el.querySelector('#patioBack').onclick=()=>{if(el.canLeave())return back();};
  f.onsubmit=async e=>{e.preventDefault();const buttons=f.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const payload={...Object.fromEntries(new FormData(f)),shopping,assinatura:signature};payload.hora_chegada||=null;payload.hora_saida||=null;const saved=checked(await (row?table().update(payload).eq('id',row.id):table().insert(payload)).select('*').single());dirty=false;await form(saved);}catch(e){message.textContent='Não foi possível salvar: '+e.message;buttons.forEach(b=>b.disabled=false);}};
  if(row){
    const button=el.querySelector('#patioPdf');

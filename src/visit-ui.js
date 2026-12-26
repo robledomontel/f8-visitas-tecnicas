@@ -34,7 +34,7 @@ function confirmDelete(title, description) {
 }
 function setBusy(value) {
   busy = value;
-  document.querySelectorAll('nav button, #out, #page button, #page input, #page select, #page textarea').forEach(control => { control.disabled = value; });
+  document.querySelectorAll('nav button, #f8Mobile button, #out, #page button, #page input, #page select, #page textarea').forEach(control => { control.disabled = value; });
 }
 export async function manageVisits({db, el, profile, report, edit, filter = null, clearFilter, category='arklok'}) {
   const service = visitService(db);

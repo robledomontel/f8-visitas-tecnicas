@@ -1,35 +1,8 @@
 import './painel.css';
 import {OWNER, esc, money, today} from './f8-utils.js';
 
-const icons={
-  grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  home:'<path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/>',
-  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>',
-  wallet:'<path d="M20 8V5a2 2 0 0 0-2-2H6a3 3 0 1 0 0 6h14v11H6a3 3 0 0 1-3-3V6"/><path d="M21 12h-5a1 1 0 0 0 0 5h5z"/>',
-  people:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v2m0-18a4 4 0 0 1 0 8m2 4a5 5 0 0 1 4 5"/>',
-  file:'<path d="M6 3h9l4 4v14H5V3zM14 3v5h5M9 12h6m-6 4h4"/>',
-  key:'<circle cx="8" cy="8" r="5"/><path d="m12 12 9 9m-4-4 3-3m-6 0 2-2"/>',
-  project:'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6zm6-3v15m6-12v15"/>',
-  history:'<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v6l4 2"/>',
-  check:'<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="m9 13 2 2 4-5"/>',
-  alert:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/>',
-  pen:'<path d="m15 5 4 4m-16 12 5-1L21 7l-4-4L4 16zM13 21h8"/>',
-  next:'<path d="m9 6 6 6-6 6"/>',
-  add:'<path d="M12 5v14M5 12h14"/>',
-  search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
-  refresh:'<path d="M20 10a8.5 8.5 0 0 0-15-4L3 9m0-6v6h6m-5 5a8.5 8.5 0 0 0 15 4l2-3m0 6v-6h-6"/>',
-  exit:'<path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/>',
-  eye:'<path d="M2 12c6-10 14-10 20 0-6 10-14 10-20 0z"/><circle cx="12" cy="12" r="2.7"/>',
-  hidden:'<path d="m3 3 18 18M5 8a20 20 0 0 0-3 4c4 6 9 9 15 5M9 5c5-1 9 1 13 7l-2 3"/>',
-  close:'<path d="m6 6 12 12M6 18 18 6"/>'
-};
-const icon=key=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${icons[key]}</svg>`;
-const modules=[
-  ['openVisits','controle','check','Ficha de Controle'],['openQuotes','orcamentos','file','Orçamentos'],
-  ['openFinance','financeiro','wallet','Controle financeiro'],['hubClients','clientes','people','Clientes'],
-  ['hubAgenda','agenda','calendar','Agenda e preventivas'],['openProjects','projetos','project','Projetos'],
-  ['openSystems','sistemas','key','Senhas'],['hubRecovery','recuperacao','history','Histórico e recuperação']
-];
+import {icon,modules,mountMobileMenu} from './mobile-menu.js';
+
 const contracts=[
   ['patio-norte','Pátio Norte','patio-norte-shopping.png'],['shopping-ilha','Shopping da Ilha','shopping-da-ilha.png'],
   ['mirante-peninsula','Mirante da Península','mirante-da-peninsula.webp'],
@@ -88,9 +61,6 @@ function frame(){
     <dialog id="mgChoose" aria-labelledby="mgChooseTitle"><div class="mg-section"><h2 id="mgChooseTitle">Novo atendimento</h2><button id="mgClose" aria-label="Fechar">${icon('close')}</button></div>
        <div class="mg-contracts"><button data-go="nova"><img src="/logos/arklok.png" alt="" width="44" height="26"><span>Arklok · Nova visita</span>${icon('add')}</button>${contracts.map(contractButton).join('')}</div>
     </dialog>
-    <div class="mg-bar" role="navigation" aria-label="Acesso rápido">
-      <button data-jump="mgHome">${icon('home')}Início</button><button data-go="agenda">${icon('calendar')}Agenda</button><button data-go="clientes">${icon('people')}Clientes</button><button data-go="financeiro">${icon('wallet')}Financeiro</button><button data-jump="mgAreas">${icon('grid')}Áreas</button>
-    </div>
   </main>`;
 }
 
@@ -126,6 +96,10 @@ export async function managerPage({el,db,profile,navigate,logout}){
   all('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
   all('[data-jump]').forEach(b=>b.onclick=()=>{resetSearch();jump('#'+b.dataset.jump);});
   all('[data-contract]').forEach(b=>b.onclick=()=>go('contrato',{category:b.dataset.contract,newRecord:true}));
+  mountMobileMenu(el,profile,'hub',route=>{
+    if(route==='hub'){resetSearch();jump('#mgHome');return;}
+    return go(route);
+  });
   $('#mgWork').onclick=()=>$('#mgChoose').showModal();
   $('#mgClose').onclick=()=>$('#mgChoose').close();
   $('#mgNewQuote').onclick=()=>go('orcamentos',{newRecord:true});

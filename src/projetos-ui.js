@@ -11,10 +11,12 @@ export function projectsPage({db,el,profile,back}){
  const leave=()=>!busy&&(!dirty||confirm('Há alterações não salvas. Deseja sair sem salvar?'));
  const unload=e=>{if(dirty&&el.isConnected){e.preventDefault();e.returnValue='';}};
  window.addEventListener('beforeunload',unload);
+ el.canLeave=leave;
+ el.dispose=()=>window.removeEventListener('beforeunload',unload);
  function shell(){el.innerHTML=`<style>
  .projectEditor{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px}.projectStage{overflow:auto;background:#e9edf3;border:1px solid #cbd5e1;border-radius:12px;min-height:280px}.projectStage svg{display:block;width:100%;height:auto;touch-action:none;user-select:none}.projectTools{display:grid;gap:12px;align-content:start}.projectTools label{display:grid;gap:5px}.projectTools input{width:100%}.projectTabs{display:flex;gap:12px;margin:24px 0}.projectTabs button{flex:1}.projectActions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}.projectSelected{outline:2px solid #145b91}.projectStage [data-camera]{cursor:grab}.projectStage [data-camera]:focus{outline:none;filter:drop-shadow(0 0 5px #145b91)}@media(max-width:760px){.projectEditor{grid-template-columns:1fr}.projectTools{grid-template-columns:repeat(2,minmax(0,1fr))}.projectTools h3,.projectTools .wide{grid-column:1/-1}}
  </style><button class="ghost" id="projectBack">← Voltar para ${kind?'Projetos':'as áreas'}</button><h1>Projetos${kind?' · '+(kind==='cftv'?'CFTV':'Alarme'):''}</h1><div id="projectBody"></div>`;
- el.querySelector('#projectBack').onclick=()=>{if(!leave())return;if(kind){kind=null;dirty=false;home();}else{window.removeEventListener('beforeunload',unload);back();}};
+ el.querySelector('#projectBack').onclick=()=>{if(!leave())return;if(kind){kind=null;dirty=false;home();}else{el.dispose();back();}};
  }
  function home(){shell();el.querySelector('#projectBody').innerHTML='<div class="hubOptions animatedNav hubMenu"><button data-kind="cftv"><i aria-hidden="true">📹</i><strong>CFTV</strong><span>Plantas baixas e posicionamento de câmeras</span></button><button data-kind="alarme"><i aria-hidden="true">🛡</i><strong>Alarme</strong><span>Projetos de sistemas de alarme</span></button></div>';el.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{kind=b.dataset.kind;list();});}
  async function list(){shell();const body=el.querySelector('#projectBody');body.innerHTML='<div class="projectActions"><button id="newProject">+ Novo projeto</button></div><label>Buscar projeto<input id="projectSearch" type="search" placeholder="Nome do projeto ou cliente"></label><div id="projectList" aria-live="polite">Carregando…</div>';

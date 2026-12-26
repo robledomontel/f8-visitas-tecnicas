@@ -2,9 +2,10 @@ import {loginScreen} from './login-ui.js';
 import {allRows,OWNER} from './f8-utils.js';
 import {draftScope} from './drafts.js';
 import {enhanceNavigation,connectivity} from './navigation.js';
+import {mountMobileMenu} from './mobile-menu.js';
 import {visitDashboardCards, applyVisitDashboardFilter} from './visit-dashboard.js';
 import {manageVisits, visitForm, leaveVisit} from './visit-ui.js';
-import {createClient} from '@supabase/supabase-js';import './style.css';
+import {createClient} from '@supabase/supabase-js';import './style.css';import './mobile-menu.css';
 const URL='https://glemfgdayisfxfmrdzph.supabase.co',KEY='sb_publishable_EA4YqvXGxMggOprVfmeK9A_W0zEbB5N';
 const supabase=createClient(URL,KEY);const app=document.querySelector('#app');
 const logo='<div class="brand"><img src="/f8-logo.svg" alt="F8 Soluções em Tecnologia"></div>';
@@ -69,19 +70,32 @@ async function hub(profile){
  app.innerHTML='<div id="manager"></div>';
  const el=app.querySelector('#manager');
  el.scrollIntoView?.({block:'start'});
- function navigate(name,options){
-   if(name==='controle')return controlCategories(profile);
-   if(name==='projetos')return projectsView(profile);
-   if(name==='sistemas')return systems(profile);
-   if(name==='contrato')return openControlCategory(profile,options.category,options);
-   if(name==='visitasHoje')return dashboard(profile,'arklok','gerenciar',visitDashboardCards()[0]);
-   return dashboard(profile,'arklok',name,options);
- }
- return managerPage({db:supabase,el,profile,navigate,logout:async()=>{await supabase.auth.signOut();loginView()}});
+ return managerPage({db:supabase,el,profile,navigate:(name,options)=>openArea(profile,name,options),
+   logout:async()=>{await supabase.auth.signOut();loginView()}});
+}
+
+function openArea(profile,name,options){
+ if(name==='hub')return hub(profile);
+ if(name==='controle')return controlCategories(profile);
+ if(name==='projetos')return projectsView(profile);
+ if(name==='sistemas')return systems(profile);
+ if(name==='contrato')return openControlCategory(profile,options.category,options);
+ if(name==='visitasHoje')return dashboard(profile,'arklok','gerenciar',visitDashboardCards()[0]);
+ return dashboard(profile,'arklok',name,options);
+}
+
+// Standalone screens replace the whole app. Let each editor guard its own state first.
+function areaFooter(profile,route,view){
+ mountMobileMenu(app,profile,route,name=>{
+   if(view?.canLeave&&!view.canLeave())return;
+   view?.dispose?.();
+   return openArea(profile,name);
+ });
 }
 
 function controlCategories(profile){
  app.innerHTML=`<header>${logo}<div class="userbox"><span>${esc(profile.nome)}</span><button class="ghost" id="controlOut">Sair</button></div></header><main class="hub">${profile.id==='922c325a-19c7-45fc-958a-8c7e561a9a73'?'<button class="ghost" id="controlAreas">← Voltar ao início</button>':''}<div class="systemTitle"><h1>Ficha de Controle</h1></div><div class="hubMenu controlCategoryGrid" aria-label="Subcategorias de Ficha de Controle"><button id="openArklok" data-area="arklok"><i class="controlCategoryBrand" aria-hidden="true"><img src="/logos/arklok.png" alt="" width="68" height="28"></i><strong>Arklok</strong></button><button data-control-category="patio-norte" aria-label="Pátio Norte Shopping"><i class="controlCategoryBrand" aria-hidden="true"><img src="/logos/patio-norte-shopping.png" alt="" width="68" height="28"></i><strong>Pátio Norte</strong></button><button data-control-category="shopping-ilha"><i class="controlCategoryBrand" aria-hidden="true"><img src="/logos/shopping-da-ilha.png" alt="" width="68" height="28"></i><strong>Shopping da Ilha</strong></button><button data-control-category="mirante-peninsula" aria-label="Mirante da Península"><i class="controlCategoryBrand" aria-hidden="true"><img src="/logos/mirante-da-peninsula.webp" alt="" width="68" height="28"></i><strong>Mirante</strong></button><button data-control-category="executive-lake-center" aria-label="Executive Lake Center"><i class="controlCategoryBrand" aria-hidden="true"><img class="controlCategoryLakeLogo" src="/logos/executive-lake-center.jpg" alt="" width="38" height="28"></i><strong>Executive Lake</strong></button></div></main>`;
+ areaFooter(profile,'controle');
  document.querySelector('#openArklok').onclick=()=>dashboard(profile);
  document.querySelectorAll('[data-control-category]').forEach(button=>button.onclick=()=>openControlCategory(profile,button.dataset.controlCategory));
  const back=document.querySelector('#controlAreas');if(back)back.onclick=()=>hub(profile);
@@ -93,17 +107,37 @@ function openControlCategory(profile,key,initial=null){
  if(initial&&profile.id!==OWNER)return controlCategories(profile);
  if(!['patio-norte','shopping-ilha','mirante-peninsula','executive-lake-center'].includes(key))return controlCategories(profile);
  app.innerHTML=`<header>${logo}<div class="userbox"><span>${esc(profile.nome)}</span></div></header><main id="patioContent"></main>`;
- return patioPage({db:supabase,category:key,el:document.querySelector('#patioContent'),initial,back:()=>initial?hub(profile):controlCategories(profile)});
+ const el=document.querySelector('#patioContent');
+ areaFooter(profile,'contrato',el);
+ return patioPage({db:supabase,category:key,el,initial,back:()=>initial?hub(profile):controlCategories(profile)});
 }
 
-function projectsView(profile){if(profile.id!=='922c325a-19c7-45fc-958a-8c7e561a9a73')return dashboard(profile);app.innerHTML=`<header>${logo}<div class="userbox"><span>${esc(profile.nome)}</span></div></header><main id="projectsContent"></main>`;return projectsPage({db:supabase,el:document.querySelector('#projectsContent'),profile,back:()=>hub(profile)});}
+function projectsView(profile){
+ if(profile.id!==OWNER)return dashboard(profile);
+ app.innerHTML=`<header>${logo}<div class="userbox"><span>${esc(profile.nome)}</span></div></header><main id="projectsContent"></main>`;
+ const el=document.querySelector('#projectsContent');
+ areaFooter(profile,'projetos',el);
+ return projectsPage({db:supabase,el,profile,back:()=>hub(profile)});
+}
 
 function systems(profile,group=null){
   if(profile.id!=='922c325a-19c7-45fc-958a-8c7e561a9a73')return dashboard(profile);
   const groups={cftv:{name:'CFTV',description:'Câmeras e sistemas de videomonitoramento',icon:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>'},alarme:{name:'Sistema Alarme',description:'Centrais, sensores e sistemas de alarme',icon:'<path d="m12 3 8 4v5c0 5-8 9-8 9s-8-4-8-9V7zM12 8v5M12 16h.01"/>'}};
   const current=groups[group];
   app.innerHTML=`<header>${logo}<div class="userbox"><span>${esc(profile.nome)}</span><button class="ghost" id="systemsOut">Sair</button></div></header><main class="hub"><button class="ghost" id="systemsBack">${current?'← Voltar para Senhas':'← Voltar ao início'}</button><div class="systemTitle"><h1>${current?current.name:'Senhas'}</h1><p class="muted">${current?current.description:'Escolha o grupo que deseja acessar.'}</p></div>${current?'<section id="systemContent"></section>':`<div class="hubOptions animatedNav hubMenu" aria-label="Grupos de Senhas">${Object.entries(groups).map(([key,item])=>`<button data-system-group="${key}"><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${item.icon}</svg></i><strong>${item.name}</strong><span>${item.description}</span></button>`).join('')}</div>`}</main>`;
-  document.querySelector('#systemsBack').onclick=()=>current?systems(profile):hub(profile);
+  const content=document.querySelector('#systemContent');
+  if(content){
+    const mark=e=>{if(e.target.form)e.target.form.dataset.edited='true';};
+    content.addEventListener('input',mark);
+    content.addEventListener('change',mark);
+    content.canLeave=()=>!content.querySelector('form [type="submit"]:disabled')&&
+      (!content.querySelector('form[data-edited]')||window.confirm('Sair sem salvar as alterações?'));
+  }
+  areaFooter(profile,'sistemas',content);
+  document.querySelector('#systemsBack').onclick=()=>{
+    if(content&&!content.canLeave())return;
+    return current?systems(profile):hub(profile);
+  };
   document.querySelector('#systemsOut').onclick=async()=>{await supabase.auth.signOut();loginView()};
   document.querySelectorAll('[data-system-group]').forEach(button=>button.onclick=()=>systems(profile,button.dataset.systemGroup));
   if(group==='alarme')return alarmePage({db:supabase,el:document.querySelector('#systemContent'),profile});
@@ -138,7 +172,15 @@ async function abrirRelatorio(id,category){if(document.querySelector('#reportPre
 const preparePdf=async()=>{shareButton.disabled=true;shareButton.textContent='Preparando PDF…';notice.textContent='Gerando o relatório com as fotos. Aguarde…';try{pdfFile=await visitPdfFile(v,signed,(current,total)=>{if(preview.isConnected)notice.textContent=`Preparando foto ${current} de ${total}…`});if(!preview.isConnected)return;shareButton.textContent='Compartilhar PDF';notice.textContent='PDF pronto para enviar.'}catch(error){if(!preview.isConnected)return;notice.textContent=`Não foi possível gerar o PDF: ${error.message}`;shareButton.textContent='Tentar gerar PDF novamente'}finally{shareButton.disabled=false}};
 shareButton.onclick=async()=>{if(!pdfFile){await preparePdf();return}notice.textContent='';try{if(navigator.share&&navigator.canShare?.({files:[pdfFile]})){await navigator.share({files:[pdfFile],title:`Relatório F8 #${v.numero}`,text:`Relatório de visita técnica para ${v.clientes?.nome||'cliente'}`})}else{const url=window.URL.createObjectURL(pdfFile),link=document.createElement('a');link.href=url;link.download=pdfFile.name;document.body.append(link);link.click();link.remove();window.setTimeout(()=>window.URL.revokeObjectURL(url),60000);notice.textContent='O PDF foi salvo para você enviar. Este navegador não oferece compartilhamento de arquivos.'}}catch(error){if(error.name!=='AbortError')notice.textContent='Não foi possível compartilhar o PDF. Toque em Compartilhar PDF para tentar novamente.'}};
 preview.querySelector('#closeReportButton').onclick=closeReport;await preparePdf()}catch(error){if(!preview.isConnected)return;preview.innerHTML=`${scrollStyle}<div class="reportActions"><button id="closeReportButton" type="button">Voltar</button></div><p role="alert">Não foi possível gerar o relatório: ${esc(error.message)}</p>`;preview.querySelector('#closeReportButton').onclick=closeReport}}
-async function page(name,profile,filter=null,category='arklok'){if(!leaveVisit())return;document.querySelectorAll('[data-page]').forEach(button=>{const active=button.dataset.page===name;button.classList.toggle('active',active);if(active){button.setAttribute('aria-current','page');if(window.matchMedia?.('(max-width:720px)').matches)button.scrollIntoView?.({behavior:window.matchMedia?.('(prefers-reduced-motion:reduce)').matches?'instant':'smooth',block:'nearest',inline:'center'})}else button.removeAttribute('aria-current')});
+async function page(name,profile,filter=null,category='arklok'){
+ if(!leaveVisit())return;
+ document.querySelectorAll('[data-page]').forEach(button=>{
+   const active=button.dataset.page===name;
+   button.classList.toggle('active',active);
+   if(active)button.setAttribute('aria-current','page');
+   else button.removeAttribute('aria-current');
+ });
+ document.getElementById('f8Mobile')?.setRoute(name);
  const previous=document.querySelector('#page');
  if(!previous)return;
  previous.dispose?.();
@@ -150,6 +192,8 @@ async function page(name,profile,filter=null,category='arklok'){if(!leaveVisit()
  if(name==='home')return dashboard(profile,category);
  if(name==='hub')return hub(profile);
  if(name==='sistemas')return systems(profile);
+ if(name==='controle')return controlCategories(profile);
+ if(name==='projetos')return projectsView(profile);
  if(name==='financeiro')return financePage({db:supabase,initial:filter,el,profile,back:()=>hub(profile)});
  if(name==='orcamentos')return quotesPage({db:supabase,initial:filter,el,profile,
    back:()=>hub(profile),

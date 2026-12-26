@@ -100,7 +100,6 @@
 .mg #mgResults{margin:16px 0 28px}
 .mg #mgResults section{padding:4px 0 18px}
 .mg #mgResults h2{font-size:16px}
-.mg .mg-bar{display:none}
 @media(hover:hover){
   .mg button:not(:disabled):hover{background-color:#eaf4ff}
   .mg-actions button:not(:disabled):hover{background-color:#ffffff29}
@@ -155,14 +154,6 @@
   .mg #mgResults{padding:4px 15px 10px}
   .mg-links button{font-size:13px;padding:10px;letter-spacing:-.02em;gap:7px}
   .mg-links svg:last-child{display:none}
-  .mg .mg-bar{
-    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:white;position:fixed;
-    bottom:0;left:0;right:0;z-index:11;padding:6px max(6px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
-    box-shadow:0 -4px 22px #15314c0f;border-top:1px solid var(--line)
-  }
-  .mg-bar button{flex-direction:column;font-size:11px;color:var(--sub);min-height:52px;padding:4px 0;gap:4px;letter-spacing:-.015em}
-  .mg-bar button:first-child{color:var(--blue);background:#eaf4ff}
-  .mg-bar svg{width:21px;height:21px}
 }
 @media(max-width:405px){
   .mg .mg-stat{padding:11px}
