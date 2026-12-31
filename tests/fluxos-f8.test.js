@@ -170,6 +170,10 @@ test('exportação de projeto só libera as ações depois que o PDF fica pronto
   await $('#exportProject').onclick();
   assert.equal($('#shareProject').hidden,false);
   assert.equal($('#downloadProject').hidden,false);
+  assert.equal($('#openProjectPdf').hidden,false);
+  assert.match($('#openProjectPdf').href,/^blob:/);
+  assert.match($('#downloadProject').download,/\.pdf$/);
   input('[name=nome]','Alteração');
   assert.equal($('#shareProject').hidden,true);
+  assert.equal($('#openProjectPdf').hidden,true);
 });
