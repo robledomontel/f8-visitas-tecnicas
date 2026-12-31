@@ -25,3 +25,24 @@ test('PDF da planta desenhada é vetorial e inclui nomes e objetos, sem depender
  const snapshot=projectPdfSnapshot({nome:'Desenho',planta:p});assert(snapshot.planta.drawing);assert(!('drawingSource' in snapshot.planta));
  const f=await projectPdfFile(snapshot);assert.equal(Buffer.from(await f.arrayBuffer()).subarray(0,4).toString(),'%PDF');
 });
+
+test('repara quatro paredes não unidas, alinhando os quatro cantos sem mover os nomes',()=>{
+ const raw={walls:[wall([180,100],[805,107]),wall([900,190],[890,620]),wall([805,710],[185,698]),wall([100,620],[108,190])],labels:[{x:430,y:350,name:'Sala'}]};
+ const d=normalizeDrawing(raw);
+ assert.equal(d.joins,4);
+ for(let i=0;i<4;i++)assert.deepEqual(d.walls[i].at(-1),d.walls[(i+1)%4][0]);
+ assert.deepEqual(d.labels,raw.labels);
+});
+test('estende divisória até parede existente e não desloca vértices já unidos',()=>{
+ const r={walls:[wall([100,100],[900,100],[900,700],[100,700],[100,100]),wall([500,200],[505,600])],labels:[]};
+ const d=normalizeDrawing(r);assert.equal(d.joins,2);
+ assert.equal(d.walls[1][0].y,100);assert.equal(d.walls[1].at(-1).y,700);
+ assert.deepEqual(d.walls[0],r.walls[0]);
+});
+test('une vãos pequenos e permite fechar vãos maiores por escolha',()=>{
+ const r={walls:[wall([100,100],[350,100]),wall([395,100],[600,100]),wall([750,100],[950,100])],labels:[]};
+ const d=normalizeDrawing(r);assert.equal(d.joins,1);
+ assert.deepEqual(d.walls[0].at(-1),d.walls[1][0]);
+ assert.notDeepEqual(d.walls[1].at(-1),d.walls[2][0]);
+ const strong=normalizeDrawing(r,{closeLargeGaps:true});assert.equal(strong.joins,2);assert.deepEqual(strong.walls[1].at(-1),strong.walls[2][0]);
+});
