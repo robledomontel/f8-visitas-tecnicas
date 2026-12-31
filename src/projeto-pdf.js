@@ -1,4 +1,5 @@
 import {jsPDF} from 'jspdf';
+import {drawAnnotations} from './projeto-anotacoes.js';
 import {quoteLogo} from './quote-logo.js';
 
 export function projectFilename(name){return `Projeto-CFTV-F8-${String(name||'sem-titulo').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,90)}.pdf`;}
@@ -8,6 +9,7 @@ export async function projectPlanImage(plan){
  const canvas=document.createElement('canvas');canvas.width=plan.width;canvas.height=plan.height;
  const ctx=canvas.getContext('2d');if(!ctx)throw new Error('Não foi possível desenhar a planta.');
  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+ drawAnnotations(ctx,plan);
  for(const c of plan.cameras||[]){const a=(c.direction-c.angle/2)*Math.PI/180,b=(c.direction+c.angle/2)*Math.PI/180;
  ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.arc(c.x,c.y,c.range,a,b);ctx.closePath();ctx.fillStyle=c.color;ctx.globalAlpha=.2;ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle=c.color;ctx.lineWidth=2;ctx.stroke();}
  for(const c of plan.cameras||[]){ctx.save();ctx.translate(c.x,c.y);ctx.beginPath();ctx.arc(0,0,16,0,Math.PI*2);ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=c.color;ctx.lineWidth=3;ctx.stroke();ctx.save();ctx.rotate(c.direction*Math.PI/180);ctx.fillStyle=c.color;ctx.fillRect(-10,-6,14,12);ctx.beginPath();ctx.moveTo(4,-4);ctx.lineTo(12,-9);ctx.lineTo(12,9);ctx.lineTo(4,4);ctx.closePath();ctx.fill();ctx.restore();ctx.font='18px Arial';ctx.textAlign='center';ctx.lineWidth=4;ctx.strokeStyle='#fff';ctx.strokeText(c.name,0,34);ctx.fillStyle='#0f172a';ctx.fillText(c.name,0,34);ctx.restore();}
@@ -28,6 +30,9 @@ export async function projectPdfFile(project){
  lines('Projeto: '+(project.nome||'Projeto CFTV'),true);
  lines('Quantidade de câmeras: '+(plan.cameras||[]).length);y+=3;
  for(const c of plan.cameras||[])lines(`${c.name} | Abertura: ${c.angle}° | Direção: ${c.direction}°`);
+ if(plan.survey){y+=4;lines('Croqui de uso interno, sem escala. Distribuição e tamanhos devem ser conferidos no local.');}
+ if(plan.equipment?.length){y+=4;lines('Equipamentos',true);for(const e of plan.equipment)lines(e.name);}
+ if(plan.routes?.length){y+=4;lines('Trajetos de cabeamento (ilustrativos)',true);for(const r of plan.routes)lines(r.name);}
  if(project.observacoes){y+=5;lines('Observações',true);lines(project.observacoes);}
  const total=pdf.getNumberOfPages();for(let page=1;page<=total;page++){pdf.setPage(page);font(false,8);pdf.text(`Página ${page} de ${total}`,285,204,{align:'right'});}
  return new File([pdf.output('blob')],projectFilename(project.nome),{type:'application/pdf'});
