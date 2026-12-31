@@ -1,6 +1,6 @@
 // O vídeo fica no aparelho. Apenas quadros JPEG, sem áudio, são enviados à IA.
 import {MAX_ROOMS,photoValid,SIZES,SHAPES,DIRECTIONS} from './levantamento-model.js';
-import {scanDeadline} from './digitalizacao-request.js';
+import {withDeadline} from './request-deadline.js';
 export const MAX_VIDEO_SECONDS=120,MAX_VIDEO_BYTES=250*1024*1024,MAX_FRAMES=24,MAX_FRAME_LENGTH=120000;
 export function sampleTimes(duration){
  if(!Number.isFinite(duration)||duration<3||duration>MAX_VIDEO_SECONDS)throw new Error('Grave um vídeo de 3 segundos a 2 minutos.');
@@ -65,7 +65,7 @@ export async function extractVideoFrames(file,onProgress=()=>{}){
 }
 export async function analyzeVideo({db,frames,duration}){
  validateFrames(frames);
- const {data,error}=await scanDeadline(()=>db.auth.getSession(),12000,'Não foi possível verificar sua sessão.');
+ const {data,error}=await withDeadline(()=>db.auth.getSession(),12000,'Não foi possível verificar sua sessão.');
  if(error||!data?.session?.access_token)throw new Error('Entre novamente no sistema.');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),105000);
  try{

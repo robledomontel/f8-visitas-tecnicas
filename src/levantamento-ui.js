@@ -1,5 +1,5 @@
 import {MAX_ROOMS,MAX_PHOTO,photoValid,validateRooms,buildLayout,movedRoom,diagramGeometry} from './levantamento-model.js';
-import {scanDeadline} from './digitalizacao-request.js';
+import {withDeadline} from './request-deadline.js';
 import {extractVideoFrames,analyzeVideo} from './video-levantamento.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sizeNames={pequeno:'Pequeno',medio:'Médio',grande:'Grande'};
@@ -9,7 +9,7 @@ export async function compressRoomPhoto(file){
  if(!file||!file.type.startsWith('image/')||file.size>20*1024*1024)throw new Error('Escolha uma imagem de até 20 MB.');
  const url=URL.createObjectURL(file);
  try{
-  const img=new Image();img.src=url;await scanDeadline(()=>img.decode(),15000,'Não foi possível abrir a foto. Use JPG, PNG ou WebP.');
+  const img=new Image();img.src=url;await withDeadline(()=>img.decode(),15000,'Não foi possível abrir a foto. Use JPG, PNG ou WebP.');
   const c=document.createElement('canvas'),ctx=c.getContext('2d');
   let max=960;while(max>=320){
    const s=Math.min(1,max/Math.max(img.width,img.height));c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
@@ -37,7 +37,7 @@ export function renderRoomDiagram(rooms,layout){
  return {image:c.toDataURL('image/png'),width:c.width,height:c.height};
 }
 async function analyze({db,rooms}){
- const {data,error}=await scanDeadline(()=>db.auth.getSession(),12000,'Não foi possível verificar sua sessão.');
+ const {data,error}=await withDeadline(()=>db.auth.getSession(),12000,'Não foi possível verificar sua sessão.');
  if(error||!data?.session?.access_token)throw new Error('Entre novamente no sistema.');
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),85000);
  try{

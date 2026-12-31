@@ -164,6 +164,8 @@ test('exportação de projeto só libera as ações depois que o PDF fica pronto
   $('[data-kind=cftv]').click();
   await new Promise(resolve=>setImmediate(resolve));
   await $('[data-open]').onclick();
+  assert.equal($('#scanPlan'),null);
+  assert.ok($('#surveyPlan')&&$('#surveyVideo')&&$('#planUpload'));
   assert.equal($('#shareProject').hidden,true);
   await $('#exportProject').onclick();
   assert.equal($('#shareProject').hidden,false);
