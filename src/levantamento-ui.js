@@ -39,10 +39,10 @@ export function renderRoomDiagram(rooms,layout){
 async function analyze({db,rooms}){
  const {data,error}=await withDeadline(()=>db.auth.getSession(),12000,'Não foi possível verificar sua sessão.');
  if(error||!data?.session?.access_token)throw new Error('Entre novamente no sistema.');
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),85000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),105000);
  try{
   const r=await fetch('/api/gerar-planta-ambientes',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+data.session.access_token},body:JSON.stringify({rooms,consent:true}),signal:controller.signal});
-  const j=await r.json();if(!r.ok||!Array.isArray(j.rooms))throw new Error(j.error||'Análise indisponível.');
+  let j;try{j=await r.json();}catch{throw new Error('O servidor retornou uma resposta inválida. Tente novamente (IA-RESPONSE).');}if(!r.ok||!Array.isArray(j.rooms))throw new Error(j.error||'Análise indisponível.');
   return j.rooms;
  }finally{clearTimeout(timer);}
 }
@@ -91,7 +91,7 @@ export function surveyFloorPlan({db,existing,startWithVideo=false}){
   async function generate(useAI){
    try{validateRooms(rooms,{photos:useAI});if(useAI&&!q('#svConsent').checked)throw new Error('Autorize a análise das fotos antes de gerar com IA.');}catch(e){message(e.message);return;}
    lock(true);message(useAI?'Analisando fotos. Aguarde…':'Montando croqui…');
-   try{const suggestions=useAI?await analyze({db,rooms}):[];layout=buildLayout(rooms,suggestions);mode=useAI?'ai':'manual';message('Croqui gerado. Confira antes de usar.');renderResult();q('#svResult').scrollIntoView?.({block:'start'});}catch(e){message(e.name==='AbortError'?'A análise demorou demais. Tente novamente ou use o croqui sem IA.':e.message);}finally{lock(false);q('#svAdd').disabled=rooms.length>=MAX_ROOMS;}
+   try{const suggestions=useAI?await analyze({db,rooms}):[];layout=buildLayout(rooms,suggestions);mode=useAI?'ai':'manual';message('Croqui gerado. Confira antes de usar.');renderResult();q('#svResult').scrollIntoView?.({block:'start'});}catch(e){const detail=e.name==='AbortError'?'A análise excedeu o tempo limite (IA-TIMEOUT).':e.message;if(useAI&&!layout){layout=buildLayout(rooms);mode='manual';renderResult();message(detail+' Suas fotos foram preservadas. Croqui preliminar gerado sem IA; ajuste os ambientes ou tente novamente.');q('#svResult').scrollIntoView?.({block:'start'});}else message(detail+' Suas fotos foram preservadas.');}finally{lock(false);q('#svAdd').disabled=rooms.length>=MAX_ROOMS;}
   }
   function makeVideoLayout(scroll=true){
    try{validateRooms(rooms);layout=buildLayout(rooms,rooms.map(r=>({id:r.id,...r.videoHint})));mode='video';renderResult();message('Croqui do vídeo gerado. Revise as posições e confirme antes de usar.');if(scroll)q('#svResult').scrollIntoView?.({block:'start'});return true;}
