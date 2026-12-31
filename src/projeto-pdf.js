@@ -1,5 +1,6 @@
 import {jsPDF} from 'jspdf';
 import {diagramGeometry,validateRooms} from './levantamento-model.js';
+import {cleanDrawing} from './desenho-model.js';
 import {quoteLogo} from './quote-logo.js';
 
 export function projectFilename(name){return `Projeto-CFTV-F8-${String(name||'sem-titulo').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,90)}.pdf`;}
@@ -9,6 +10,7 @@ export function projectPdfSnapshot(project){
  return {nome:project.nome,cliente:project.cliente,observacoes:project.observacoes,planta:{
   image:p.image,width:p.width,height:p.height,cameras:(p.cameras||[]).map(c=>({...c})),
   equipment:(p.equipment||[]).map(e=>({...e})),routes:(p.routes||[]).map(r=>({id:r.id,name:r.name,points:(r.points||[]).map(q=>({...q}))})),
+  ...(p.drawing?{drawing:cleanDrawing(p.drawing)}:{}),
   ...(p.survey?{survey:{mode:p.survey.mode,rooms:(p.survey.rooms||[]).map(({id,name,parent,side})=>({id,name,parent,side})),layout:(p.survey.layout||[]).map(r=>({...r}))}}:{})
  }};
 }
@@ -43,6 +45,14 @@ function drawSurvey(pdf,g,box){
   const ls=pdf.splitTextToSize(textValue(n.name),Math.max(3,n.w*sx-2));const step=pdf.getFontSize()*25.4/72*1.1;
   for(const [i,line] of ls.entries())pdf.text(line,X(n.cx),Y(n.cy)+(i-(ls.length-1)/2)*step,{align:'center',baseline:'middle'});
  }
+}
+function drawHandDrawing(pdf,plan,box){
+ const d=cleanDrawing(plan.drawing),sx=box.w/plan.width,sy=box.h/plan.height,X=n=>box.x+n*sx,Y=n=>box.y+n*sy;
+ pdf.setFillColor('#ffffff');pdf.rect(box.x,box.y,box.w,box.h,'F');
+ pdf.setDrawColor('#263c4c');pdf.setLineWidth(clamp(8*sx,.2,1.3));pdf.setLineJoin('round');pdf.setLineCap('round');
+ for(const w of d.walls)for(let i=1;i<w.length;i++)pdf.line(X(w[i-1].x),Y(w[i-1].y),X(w[i].x),Y(w[i].y));
+ pdf.setFont('helvetica','bold');pdf.setFontSize(clamp(40*Math.min(sx,sy)*72/25.4,5,15));pdf.setTextColor('#172e42');
+ for(const l of d.labels)pdf.text(textValue(l.name),X(l.x),Y(l.y),{align:'center',baseline:'middle'});
 }
 function drawUploaded(pdf,plan,box){
  const match=/^data:image\/(png|jpeg|webp);base64,/i.exec(plan.image||'');
@@ -97,14 +107,14 @@ export async function projectPdfFile(project){
  lines(project.nome||'Projeto CFTV',true);if(project.cliente)lines('Cliente: '+project.cliente);y+=3;
  const available=bottom-y-10,scale=Math.min(width/plan.width,available/plan.height),w=plan.width*scale,h=plan.height*scale,box={x:margin+(width-w)/2,y,w,h};
  const geometry=surveyGeometry(plan);
- if(geometry)drawSurvey(pdf,geometry,box);else drawUploaded(pdf,plan,box);
+ if(plan.drawing)drawHandDrawing(pdf,plan,box);else if(geometry)drawSurvey(pdf,geometry,box);else drawUploaded(pdf,plan,box);
  drawMarkers(pdf,plan,box);y+=h+6;
  font(false,8);pdf.text('Visada ilustrativa: não considera paredes, obstáculos ou distância real. Sem escala.',margin,Math.min(y,bottom));
  pdf.addPage();header('Câmeras e observações');y=37;
  lines('Projeto: '+(project.nome||'Projeto CFTV'),true);
  lines('Quantidade de câmeras: '+(plan.cameras||[]).length);y+=3;
  for(const c of plan.cameras||[])lines(`${c.name} | Abertura: ${c.angle}° | Direção: ${c.direction}°`);
- if(plan.survey){y+=4;lines('Croqui de uso interno, sem escala. Distribuição e tamanhos devem ser conferidos no local.');}
+ if(plan.survey||plan.drawing){y+=4;lines('Croqui de uso interno, sem escala. Distribuição e tamanhos devem ser conferidos no local.');}
  if(plan.equipment?.length){y+=4;lines('Equipamentos',true);for(const e of plan.equipment)lines(e.name);}
  if(plan.routes?.length){y+=4;lines('Trajetos de cabeamento (ilustrativos)',true);for(const r of plan.routes)lines(r.name);}
  if(project.observacoes){y+=5;lines('Observações',true);lines(project.observacoes);}
