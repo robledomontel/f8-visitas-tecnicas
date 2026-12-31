@@ -1,5 +1,6 @@
 import {MAX_ROOMS,MAX_PHOTO,photoValid,validateRooms,buildLayout,movedRoom,diagramGeometry} from './levantamento-model.js';
 import {scanDeadline} from './digitalizacao-request.js';
+import {extractVideoFrames,analyzeVideo} from './video-levantamento.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sizeNames={pequeno:'Pequeno',medio:'Médio',grande:'Grande'};
 const shapeNames={retangular:'Retangular',quadrado:'Quadrado',alongado:'Alongado'};
@@ -45,18 +46,18 @@ async function analyze({db,rooms}){
   return j.rooms;
  }finally{clearTimeout(timer);}
 }
-export function surveyFloorPlan({db,existing}){
+export function surveyFloorPlan({db,existing,startWithVideo=false}){
  return new Promise(resolve=>{
-  let rooms=existing?.rooms?.length?structuredClone(existing.rooms):[newRoom()],layout=existing?.layout?.length?structuredClone(existing.layout):null,mode=existing?.mode||null,busy=false;
+  let rooms=existing?.rooms?.length?structuredClone(existing.rooms):[newRoom()],layout=existing?.layout?.length?structuredClone(existing.layout):null,mode=existing?.mode||null,busy=false,videoSelection=null,videoImported=!!existing?.rooms?.some(r=>r.videoHint);
   const dialog=document.createElement('dialog');dialog.className='surveyDialog';dialog.style.cssText='width:min(850px,94vw);max-height:92dvh;overflow:auto;border:0;border-radius:16px;padding:18px;color:#1e293b;box-sizing:border-box;';
   dialog.innerHTML=`<style>
  .surveyDialog [hidden]{display:none!important}.surveyDialog button{min-height:42px}.surveyDialog .svRow{border:1px solid #cbd5e1;border-radius:12px;padding:14px;margin:10px 0;background:#fff}.surveyDialog label{display:grid;gap:5px;min-width:0}.surveyDialog input,.surveyDialog select{width:100%;box-sizing:border-box;font-size:16px}.svGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.svActions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.svPhoto{width:100%;max-height:150px;object-fit:contain;background:#f1f5f9;border-radius:8px}.svPreview{width:100%;height:auto;max-height:60vh;object-fit:contain;border:1px solid #cbd5e1;border-radius:8px}.svMsg{padding:10px;background:#edf6fa;border-radius:8px}.svAdjust{display:flex;flex-wrap:wrap;gap:6px}.svAdjust button{min-width:42px}.surveyDialog .svConsent{display:flex;align-items:flex-start;gap:8px}.svConsent input{width:auto;margin-top:4px}.surveyDialog::backdrop{background:#0f172a99}@media(max-width:600px){.svGrid{grid-template-columns:1fr}.surveyDialog{padding:12px!important}}
- </style><h2>Criar planta por fotos</h2><p>Cadastre e fotografe cada ambiente. Informe como se conecta ao anterior e sua posição no croqui, olhando de cima.</p><p class="muted">Croqui ilustrativo, sem escala. As conexões são informadas por você. Fotos originais não aparecem no PDF.</p><div id="svRooms"></div><div class="svActions"><button id="svAdd" type="button">+ Adicionar ambiente</button></div><label class="svConsent"><input id="svConsent" type="checkbox">Autorizo analisar as fotos no serviço de IA para sugerir formato e tamanho visual. Evite pessoas, documentos e objetos privados nas fotos.</label><div class="svActions"><button id="svAI" type="button">Gerar planta com IA</button><button id="svManual" class="ghost" type="button">Gerar croqui sem IA</button></div><p class="svMsg" id="svMessage" role="status" aria-live="polite"></p><section id="svResult" hidden><h3>Conferir e ajustar ambientes</h3><p id="svMode" class="muted"></p><img class="svPreview" id="svImage" alt="Croqui esquemático dos ambientes"><div id="svAdjustments"></div><div class="svActions"><button id="svApply" type="button">Usar esta planta</button></div></section><div class="svActions"><button id="svCancel" type="button" class="ghost">Cancelar</button></div>`;
+ </style><h2>Criar planta por fotos ou vídeo</h2><p class="muted">Croqui ilustrativo, sem escala. Confira sempre os ambientes e suas conexões. Fotos originais não aparecem no PDF.</p><section class="svRow" id="svVideoSection"><h3>🎥 Levantamento por vídeo</h3><p>Grave percorrendo o imóvel em um vídeo de até 2 minutos. Mostre cada cômodo, girando devagar para mostrar paredes e portas, e filme as passagens entre eles.</p><input id="svVideoCamera" type="file" accept="video/*" capture="environment" hidden><input id="svVideoGallery" type="file" accept="video/*" hidden><div class="svActions"><button type="button" id="svRecordVideo">Gravar vídeo</button><button type="button" id="svChooseVideo" class="ghost">Escolher vídeo</button></div><p id="svVideoInfo" class="muted">O vídeo completo e o áudio não são enviados. Somente quadros compactados serão analisados após sua autorização.</p><div id="svVideoPreview" hidden><img class="svPhoto" id="svVideoThumb" alt="Primeiro quadro do vídeo"><label class="svConsent"><input type="checkbox" id="svVideoConsent">Autorizo enviar os quadros para identificação dos ambientes. Evite pessoas, documentos e objetos particulares.</label><div class="svActions"><button type="button" id="svAnalyzeVideo">Criar planta pelo vídeo</button><button type="button" id="svRemoveVideo" class="ghost">Remover vídeo</button></div></div></section><h3>Ambientes e conexões</h3><p>Cadastre os ambientes por fotos ou confira os ambientes identificados pelo vídeo.</p><div id="svRooms"></div><div class="svActions"><button id="svAdd" type="button">+ Adicionar ambiente</button></div><label class="svConsent"><input id="svConsent" type="checkbox">Autorizo analisar as fotos no serviço de IA para sugerir formato e tamanho visual. Evite pessoas, documentos e objetos privados nas fotos.</label><div class="svActions"><button id="svAI" type="button">Gerar planta com IA</button><button id="svVideoLayout" type="button" hidden>Montar croqui do vídeo</button><button id="svManual" class="ghost" type="button">Gerar croqui sem IA</button></div><p class="svMsg" id="svMessage" role="status" aria-live="polite"></p><section id="svResult" hidden><h3>Conferir e ajustar ambientes</h3><p id="svMode" class="muted"></p><img class="svPreview" id="svImage" alt="Croqui esquemático dos ambientes"><div id="svAdjustments"></div><label class="svConsent" id="svConfirmVideoLabel" hidden><input type="checkbox" id="svConfirmVideo">Conferi os ambientes, as conexões e as posições sugeridas. O croqui é apenas aproximado.</label><div class="svActions"><button id="svApply" type="button">Usar esta planta</button></div></section><div class="svActions"><button id="svCancel" type="button" class="ghost">Cancelar</button></div>`;
   document.body.append(dialog);dialog.showModal();
   const q=s=>dialog.querySelector(s);
   const message=t=>q('#svMessage').textContent=t;
   const finish=v=>{dialog.close();dialog.remove();resolve(v);};
-  const invalidate=()=>{layout=null;mode=null;q('#svResult').hidden=true;};
+  const invalidate=()=>{layout=null;mode=null;q('#svResult').hidden=true;q('#svConfirmVideo').checked=false;};
   const lock=(v)=>{busy=v;dialog.setAttribute('aria-busy',String(v));for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=v;};
   const options=(obj,selected)=>Object.entries(obj).map(([v,label])=>`<option value="${v}"${v===selected?' selected':''}>${label}</option>`).join('');
   function renderRooms(){
@@ -73,11 +74,13 @@ export function surveyFloorPlan({db,existing}){
     for(const file of row.querySelectorAll('[data-file]'))file.onchange=async()=>{const f=file.files[0];if(!f)return;lock(true);message('Preparando foto…');try{r.photo=await compressRoomPhoto(f);invalidate();message('Foto adicionada.');}catch(e){message(e.message);}finally{lock(false);renderRooms();}};
    }
    q('#svAdd').disabled=rooms.length>=MAX_ROOMS;
+   q('#svVideoLayout').hidden=!videoImported;
   }
   function renderResult(){
    if(!layout)return;
    const preview=renderRoomDiagram(rooms,layout);q('#svImage').src=preview.image;q('#svResult').hidden=false;
-   q('#svMode').textContent=(mode==='ai'?'Formato e tamanho visual sugeridos por IA. ':'Croqui sem análise IA. ')+'Acerte as posições e tamanhos antes de usar.';
+   q('#svMode').textContent=(mode==='video'?'Ambientes e conexões sugeridos a partir dos quadros do vídeo. ':mode==='ai'?'Formato e tamanho visual sugeridos por IA. ':'Croqui sem análise IA. ')+'Acerte as posições e tamanhos antes de usar.';
+   q('#svConfirmVideoLabel').hidden=!videoImported;q('#svConfirmVideo').checked=false;
    q('#svAdjustments').innerHTML=layout.map(v=>`<div class="svRow" data-adjust="${v.id}"><strong>${esc(rooms.find(r=>r.id===v.id).name)}</strong>${v.conflict?'<p class="muted">Posição conflitante, revise.</p>':''}<div class="svGrid"><label>Tamanho visual<select data-key="size">${options(sizeNames,v.size)}</select></label><label>Formato<select data-key="shape">${options(shapeNames,v.shape)}</select></label></div><div class="svAdjust" aria-label="Mover ambiente"><button type="button" data-move="0,-1" aria-label="Acima">↑</button><button type="button" data-move="-1,0" aria-label="Esquerda">←</button><button type="button" data-move="1,0" aria-label="Direita">→</button><button type="button" data-move="0,1" aria-label="Abaixo">↓</button></div></div>`).join('');
    for(const row of q('#svAdjustments').children){
     const v=layout.find(v=>v.id===row.dataset.adjust);
@@ -90,10 +93,41 @@ export function surveyFloorPlan({db,existing}){
    lock(true);message(useAI?'Analisando fotos. Aguarde…':'Montando croqui…');
    try{const suggestions=useAI?await analyze({db,rooms}):[];layout=buildLayout(rooms,suggestions);mode=useAI?'ai':'manual';message('Croqui gerado. Confira antes de usar.');renderResult();q('#svResult').scrollIntoView?.({block:'start'});}catch(e){message(e.name==='AbortError'?'A análise demorou demais. Tente novamente ou use o croqui sem IA.':e.message);}finally{lock(false);q('#svAdd').disabled=rooms.length>=MAX_ROOMS;}
   }
+  function makeVideoLayout(scroll=true){
+   try{validateRooms(rooms);layout=buildLayout(rooms,rooms.map(r=>({id:r.id,...r.videoHint})));mode='video';renderResult();message('Croqui do vídeo gerado. Revise as posições e confirme antes de usar.');if(scroll)q('#svResult').scrollIntoView?.({block:'start'});return true;}
+   catch(e){message('Confira as conexões: '+e.message);return false;}
+  }
+  function clearVideo(){
+   videoSelection=null;q('#svVideoPreview').hidden=true;q('#svVideoThumb').removeAttribute('src');q('#svVideoConsent').checked=false;
+   q('#svVideoInfo').textContent='O vídeo completo e o áudio não são enviados. Somente quadros compactados serão analisados após sua autorização.';
+  }
+  async function selectVideo(input){
+   const file=input.files[0];input.value='';if(!file)return;clearVideo();lock(true);
+   try{videoSelection=await extractVideoFrames(file,t=>{message(t);q('#svVideoInfo').textContent=t;});q('#svVideoThumb').src=videoSelection.frames[0].image;q('#svVideoPreview').hidden=false;
+    q('#svVideoInfo').textContent=Math.round(videoSelection.duration)+' s de vídeo • '+videoSelection.frames.length+' quadros selecionados. Autorize a análise abaixo.';
+    message('Vídeo preparado. Autorize a análise e toque em Criar planta pelo vídeo.');
+   }catch(e){clearVideo();message(e.message||'Não foi possível preparar o vídeo.');q('#svVideoInfo').textContent=e.message||'Não foi possível preparar o vídeo.';}
+   finally{lock(false);q('#svAdd').disabled=rooms.length>=MAX_ROOMS;}
+  }
+  q('#svRecordVideo').onclick=()=>q('#svVideoCamera').click();
+  q('#svChooseVideo').onclick=()=>q('#svVideoGallery').click();
+  q('#svVideoCamera').onchange=e=>selectVideo(e.target);q('#svVideoGallery').onchange=e=>selectVideo(e.target);
+  q('#svRemoveVideo').onclick=()=>{clearVideo();message('Vídeo removido.');};
+  q('#svAnalyzeVideo').onclick=async()=>{
+   if(!videoSelection||busy)return;if(!q('#svVideoConsent').checked){message('Autorize a análise dos quadros do vídeo primeiro.');q('#svVideoInfo').textContent='Autorize a análise dos quadros primeiro.';return;}
+   if(rooms.some(r=>r.name||r.photo)&&!confirm('A análise do vídeo substituirá os ambientes deste levantamento. Continuar?'))return;
+   lock(true);message('Identificando ambientes no vídeo…');q('#svVideoInfo').textContent='Analisando quadros do vídeo. Aguarde até dois minutos…';
+   try{
+    const found=await analyzeVideo({db,...videoSelection});rooms=found;videoImported=true;invalidate();clearVideo();renderRooms();
+    if(!makeVideoLayout())q('#svRooms').scrollIntoView?.({block:'start'});
+   }catch(e){message(e.name==='AbortError'?'A análise demorou demais. Tente novamente ou use fotos.':e.message);q('#svVideoInfo').textContent=e.name==='AbortError'?'A análise demorou demais. Tente novamente.':e.message;}
+   finally{lock(false);q('#svAdd').disabled=rooms.length>=MAX_ROOMS;}
+  };
+  q('#svVideoLayout').onclick=()=>makeVideoLayout();
   q('#svAdd').onclick=()=>{if(rooms.length<MAX_ROOMS){rooms.push(newRoom(rooms.at(-1).id));invalidate();renderRooms();}};
   q('#svAI').onclick=()=>generate(true);q('#svManual').onclick=()=>generate(false);
-  q('#svApply').onclick=()=>{if(layout&&!busy){const img=renderRoomDiagram(rooms,layout);finish({...img,cameras:[],equipment:[],routes:[],survey:{rooms,layout,mode}});}};
+  q('#svApply').onclick=()=>{if(layout&&!busy){if(videoImported&&!q('#svConfirmVideo').checked){message('Confirme que conferiu as posições e conexões sugeridas.');q('#svConfirmVideoLabel').scrollIntoView?.({block:'center'});return;}const img=renderRoomDiagram(rooms,layout);finish({...img,cameras:[],equipment:[],routes:[],survey:{rooms,layout,mode}});}};
   q('#svCancel').onclick=()=>{if(!busy)finish(null);};dialog.oncancel=e=>{e.preventDefault();if(!busy)finish(null);};
-  renderRooms();if(layout)renderResult();message('Preencha os ambientes para começar.');
+  renderRooms();if(layout)renderResult();message(startWithVideo?'Grave ou selecione o vídeo do imóvel para começar.':'Preencha os ambientes por fotos ou use o vídeo.');if(startWithVideo)q('#svVideoSection').scrollIntoView?.({block:'start'});
  });
 }
