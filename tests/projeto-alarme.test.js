@@ -1,0 +1,30 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {alarmComponent,alarmTypes,alarmSummary,alarmCoverage,alarmType} from '../src/alarme-model.js';
+import {annotationSvg} from '../src/projeto-anotacoes.js';
+import {projectFilename,projectPdfSnapshot,projectPdfFile} from '../src/projeto-pdf.js';
+import {drawingPlan} from '../src/desenho-model.js';
+const drawing={walls:[[{x:100,y:100},{x:1100,y:100},{x:1100,y:800},{x:100,y:800},{x:100,y:100}]],labels:[{x:600,y:450,name:'Sala'}]};
+test('tipos de alarme têm símbolos próprios, sensores têm cobertura e demais componentes não',()=>{
+ const components=Object.keys(alarmTypes).map((type,i)=>alarmComponent(type,1,{x:200+20*i,y:200},200));
+ assert.equal(new Set(components.map(e=>e.id)).size,components.length);
+ assert.equal(components.filter(alarmCoverage).length,1);
+ assert.equal(alarmSummary(components).length,components.length);
+ assert.equal(alarmType('__proto__').code,'OU');
+ const markup=annotationSvg({equipment:components,routes:[]},[],{alarm:true,selected:components[0].id});
+ assert.equal((markup.match(/data-alarm-component=/g)||[]).length,components.length);
+ assert.equal((markup.match(/data-alarm-cone=/g)||[]).length,1);
+ assert.match(markup,/>CA<\/text>/);assert.match(markup,/>SP<\/text>/);
+ assert(!annotationSvg({equipment:components},[]).includes('data-alarm-component'));
+});
+test('PDF de alarme usa nome, tipo e cabeamento sem cabeçalho CFTV; dados não se perdem no snapshot',async()=>{
+ const planta=drawingPlan(drawing);
+ const central=alarmComponent('central',1,{x:300,y:300},200),sensor=alarmComponent('presence',1,{x:750,y:500},200);
+ sensor.connection='wireless';sensor.zone='Zona 02';sensor.model='Modelo teste';sensor.direction=180;
+ planta.equipment=[central,sensor];planta.routes=[{id:'cabo',name:'Cabo A',points:[{x:300,y:300},{x:750,y:500}]}];planta.image='invalid intentionally';
+ const snapshot=projectPdfSnapshot({tipo:'alarme',nome:'Alarme de teste',planta});
+ assert.equal(snapshot.tipo,'alarme');assert.equal(snapshot.planta.equipment[1].zone,'Zona 02');assert.equal(snapshot.planta.equipment[1].model,'Modelo teste');
+ const pdf=await projectPdfFile(snapshot);
+ assert.match(pdf.name,/^Projeto-Alarme-F8-/);assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
+ assert.match(projectFilename('CFTV'),/^Projeto-CFTV-F8-/);
+});
